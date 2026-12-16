@@ -1,6 +1,8 @@
 # Gmail Summarizer — Native Android Implementation Plan
 
-Version: 1.0 · Prepared 14 December 2026
+Version: 1.1 · Prepared 14 December 2026 · Implementation status updated 16 December 2026
+
+> **Implementation status:** this document is the specification. Section 16 records what has been built and verified, where the build departs from this plan, and what remains open. The numbered requirements below are unchanged.
 
 ## 1. Assignment and product goal
 
@@ -606,3 +608,66 @@ Do not stop after producing Compose mock screens. Deliver functional mail and LL
 If the repository is unavailable to the building agent, sections 2, 5, 6, and 7 define the required baseline. Request only sanitized fixtures when exact rendering/parser behavior cannot otherwise be established; never request real Gmail secrets or bank documents in a public issue or committed file.
 
 Reference official Android WorkManager/background-work, Compose, Keystore, Google authorization and Gmail API documentation during implementation. This plan's library names are candidates requiring Android runtime validation; it does not claim those integrations have already been tested.
+
+## 16. Implementation status (updated 16 December 2026)
+
+This section is a record, not a requirement. It states what the repository contains and what has and has not been verified, so the plan and the code do not drift apart. See `README.md`, `android/docs/TEST_REPORT.md` and `android/docs/ARCHITECTURE.md` for evidence.
+
+### 16.1 Delivered and verified
+
+| Area | Status |
+| --- | --- |
+| Native Kotlin / Compose / Material 3 app, no backend | Built. Debug APK 35.2 MB; R8 release APK (unsigned) 8.8 MB. |
+| Gradle verification | `assembleDebug`, `assembleRelease`, `lintDebug`, `lintRelease` pass. Lint is 0 errors / 0 warnings / 27 informational hints. |
+| JVM tests | 44 pass (domain contract 22, logging 7, connection feedback 7, saved content 6, TLS trust 2). |
+| Accounts, LLM profiles, categories, ignored senders, caps, prompts, password profiles, schedules, appearance, retention, diagnostics | Editable through ordinary forms (section 4.5). |
+| Mail read | IMAPS, read-only, `PEEK`, Gmail `X-GM-MSGID` identity with UIDVALIDITY/UID fallback, own-digest exclusion. Verified against one live Gmail account on an Android 15 emulator. |
+| Summaries | Streaming Messages API, recursive halving on overflow/truncation, merge with fallback, validated JSON with Uncategorized placeholders. |
+| Delivery | Saved before SMTP, transactional claim, acceptance commits coverage. A real send and the Delivery uncertain recheck against Sent mail were exercised. |
+| Scheduling | Per-account daily slot, WorkManager, DST-aware slot identity. A scheduled slot fired on time, produced exactly one run, and queued the next day's slot. |
+| Recovery | Stalled-run recovery after 15 minutes; a run caught mid-send becomes Delivery uncertain and is never resent. Verified by killing the process mid-run. |
+| Error states | Digest load failures (format / decryption / storage) and the app-wide storage failure were forced on a device and their screens inspected. |
+| Accessibility | Headings, progress descriptions, labelled reveal buttons; 48 dp targets audited on every reachable screen. |
+
+### 16.2 Beyond or different from this plan
+
+- **Throughput work.** Mail is read in rounds of 24 over 6 parallel IMAP connections that each reuse one login (`READ_PARALLELISM=6`, `READ_PER_CONNECTION=4`), checkpointing after every round. Summaries run up to 4 batches in parallel under a supervising scope. Section 5.2 asks for one active account pipeline globally; that still holds, and the parallelism is within a single account's run.
+- **Header cache.** Envelope and `X-GM-MSGID` data are cached in memory only (6 hours, at most 6,000 entries, never persisted) so repeat runs avoid re-fetching them. The date search itself always runs.
+- **Per-email extraction budget.** Each email gets its own 150-second extraction budget instead of one budget for the run, which had caused every later email to fail.
+- **Attachment pre-filtering.** Attachments with unsupported extensions or a declared size above the limit are skipped before download.
+- **Merge limits.** The merge call uses `max(4000, configured output tokens)` rather than the 1,500 in section 6.3, because 1,500 truncated real merges. Model output wrapped in code fences or prose is accepted.
+- **Token accounting.** Usage counts input, cache-read and cache-creation tokens, so footers no longer show a misleadingly small figure. The prompt carries the local date and zone.
+- **Needs attention.** Real problems are separated from content-cap notices, repeated action emails collapse into one line, and a locked attachment with no profile offers a shortcut that creates and assigns a password profile.
+- **Stall recovery** is an addition to section 8; it also catches crashes outside the worker's own handlers.
+- **Theme.** Dynamic colour is off by default (a fixed indigo/teal palette) and optional in Settings; dark mode is complete.
+- **Dependency.** `material-icons-extended` was added for the icon set. It is a new dependency and should be reviewed for APK size.
+
+### 16.3 Not yet verified or not done
+
+- **Instrumented tests.** Seven device tests passed earlier; they have **not been re-run** against the latest code. `connectedDebugAndroidTest` uninstalls the app, which erases saved data, so run it on a throwaway device.
+- **Second live account.** Section 14 requires two live accounts tested end to end; only one has been used.
+- **Background conditions.** Doze, battery saver, reboot, Wi-Fi-only, charging-only, a missed slot, a force-stopped app and OEM behaviour are not verified. The schedule is described as "around" the chosen time throughout.
+- **Real SMTP ambiguity.** The Delivery uncertain state was reached by setting database state, because a genuine ambiguous send cannot be forced. "Mark as sent" and "Send again" were not exercised.
+- **TalkBack.** Semantics were added and audited with uiautomator, but the app has not been run under TalkBack.
+- **Notifications.** There is no notification UX, no notification permission request and no long-running foreground worker (sections 8.1 and 8.2 item 7). Runs use ordinary bounded workers.
+- **Worker status in the UI.** The UI shows durable run stages and the next target time, not live WorkManager status (section 8.2 item 9).
+- **Missed-window notice** (section 8.2 item 5) is not implemented; delayed slots coalesce silently.
+- **Attachments.** The protected-attachment matrix is in `TEST_REPORT.md`. Standard/Agile Office decryption remains an experimental Android runtime gate, and a ZIP whose members use different passwords is a known gap. Do not call attachment parity complete.
+- **Release signing.** No release keystore exists; the release APK is unsigned. Play distribution is out of scope.
+- **Dependency and license review** of resolved artifacts, and OAuth / Gmail API (section 13), are not started.
+- **Compose UI automation** and large-font testing were not added.
+
+### 16.4 Final acceptance checklist, current state
+
+- [x] Installable, native Kotlin/Compose app; no backend or Termux dependency.
+- [x] Ordinary configuration available through UI controls.
+- [ ] At least three accounts configured and two tested end to end (three-account isolation passes in a device test; only one live account has been used).
+- [x] Preview, send, saved-digest send, dedup and no-new-mail behaviour exercised on a live account; explicit reprocessing is implemented but not separately verified.
+- [x] Read state unchanged by design (`PEEK`, read-only); own digests are excluded.
+- [ ] Password profile UI works; protected-format parity is incomplete (see 16.3).
+- [x] Streamed LLM, overflow splitting, merge fallback and actionable errors verified.
+- [ ] Daily scheduling verified for one fired slot; pause/resume, Doze, reboot and durable recovery across those conditions are not verified.
+- [x] Ambiguous SMTP outcome is shown honestly and never retried automatically (state simulated).
+- [x] Light and dark UI, accessible target sizes, empty / error / loading states; no release mock data.
+- [x] Credentials and sensitive saved data are encrypted at rest; backup and transfer are disabled.
+- [ ] APK, build instructions, dependency versions and test report delivered; license review and release signing outstanding.

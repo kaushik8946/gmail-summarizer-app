@@ -1,4 +1,8 @@
-# Architecture decision record — 14 December 2026
+# Architecture decision record
+
+> **Current status (16 December 2026).** The decisions below stand. Since this record was first written the build gained parallel mail reads that reuse one IMAP login per slice, parallel summary batches, an in-memory header cache (6 hours, never persisted), a per-email extraction budget, stalled-run recovery after 15 minutes, a redesigned Material 3 UI with dark theme, and `material-icons-extended`. 44 JVM tests pass and lint is clean. Android runtime gates are partly closed: one live account, one scheduled slot and several recovery paths were verified; Doze, reboot, OEM behaviour, a second account, TalkBack and Office decryption parity remain open. See section 16 of the implementation plan.
+
+## Original record — 14 December 2026
 
 Status: debug compilation/packaging, all 19 JVM tests and warnings-as-errors lint verified; Android runtime feasibility gates NOT yet passed.
 

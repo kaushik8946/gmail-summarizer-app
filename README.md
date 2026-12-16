@@ -1,68 +1,101 @@
 # Gmail Summarizer for Android
 
-Native Kotlin / Jetpack Compose implementation of [the supplied plan](ANDROID_APP_IMPLEMENTATION_PLAN.md). Android sources are in `android/app`; open this repository root in Android Studio. The Python reference was not present in this workspace and has not been modified.
+A native Kotlin / Jetpack Compose app that turns your Gmail inbox into a daily digest, entirely on your phone. It reads mail over IMAP with a Google App Password (no OAuth, no backend), asks **your own** Anthropic-compatible LLM endpoint to summarize it, and emails the digest back to you over SMTP. Protected PDF, Office and ZIP attachments are opened locally using password patterns you define.
 
-**Status: debug build verified; full-release acceptance remains incomplete.** The user ran debug assembly, unit tests and lint successfully on 14 December 2026. All 19 JVM tests passed, the Room v1 schema was generated, and the debug APK signature was verified. Seven device tests and live-account/background acceptance remain pending. The lint cleanup is build-verified: zero warnings/errors and 28 informational dependency-update hints; see [the lint notes](android/docs/LINT.md) for the scoped exceptions. See [test report](android/docs/TEST_REPORT.md) and [architecture / feasibility record](android/docs/ARCHITECTURE.md).
+Implements [the supplied plan](ANDROID_APP_IMPLEMENTATION_PLAN.md). Android sources are in `android/app`; open this repository root in Android Studio. The Python reference was not present in this workspace and has not been modified.
+
+## Demo
+
+![Walkthrough: home, creating a digest, reading a digest, history, settings and dark mode](docs/demo/walkthrough.gif)
+
+[Full-quality walkthrough video (38 s)](docs/demo/walkthrough.mp4)
+
+The screenshots and recording use **synthetic accounts and mail** (`demo.alex@example.com`, `demo.work@example.com`) on a throwaway emulator, seeded through the app's own encrypted storage and rendered by the real digest renderer. No real mailbox, credential or LLM key appears in them.
+
+| Home | Create a digest | Digest |
+|:---:|:---:|:---:|
+| <img src="docs/demo/home.png" width="240" alt="Home with two accounts and their latest runs"> | <img src="docs/demo/create-digest.png" width="240" alt="Run sheet: choose accounts, Preview or Send"> | <img src="docs/demo/digest.png" width="240" alt="Digest with overview, highlights and action items"> |
+| Accounts, last delivery, schedule and the latest run at a glance. | Preview fetches mail and calls the LLM but sends nothing; Send also emails the result. | Overview, highlights, then every email grouped by category with amounts and deadlines. |
+
+| Needs attention | Delivery uncertain | History |
+|:---:|:---:|:---:|
+| <img src="docs/demo/needs-attention.png" width="240" alt="Needs attention card with an Add a password profile shortcut"> | <img src="docs/demo/delivery-uncertain.png" width="240" alt="Delivery uncertain recovery card"> | <img src="docs/demo/history.png" width="240" alt="History grouped by day with filters"> |
+| A locked attachment names the file and offers a one-tap fix. | An ambiguous send is never retried blindly; recheck Sent mail or decide yourself. | Runs grouped by day; filter by account, status and date. |
+
+| Settings | Dark: Home | Dark: Digest |
+|:---:|:---:|:---:|
+| <img src="docs/demo/settings.png" width="240" alt="Settings list"> | <img src="docs/demo/home-dark.png" width="240" alt="Home in dark theme"> | <img src="docs/demo/digest-dark.png" width="240" alt="Digest in dark theme"> |
+| Every option is a normal form; nothing needs a config file. | Light, dark or follow the system. | The same screens in the dark theme. |
+
+## Status
+
+**Debug and release builds, lint and 44 JVM tests pass. Live use on one real Gmail account has been exercised; full-release acceptance from the plan is still incomplete.**
+
+| Check | Result |
+|---|---|
+| `assembleDebug`, `assembleRelease` (R8) | Pass. Debug APK 35.2 MB; unsigned release APK 8.8 MB. |
+| JVM unit tests | **44 pass**, 0 fail (domain contract 22, logging 7, connection feedback 7, saved content 6, TLS trust 2). |
+| Lint (`lintDebug`, `lintRelease`) | 0 errors, 0 warnings, 27 informational dependency-update hints. New warnings fail the build. |
+| Real account, emulator (Android 15) | Preview, real send, scheduled send, delivery-uncertain recheck, error states and stall recovery exercised on one personal Gmail account. |
+| Instrumented device tests (7) | Passed earlier in development. **Not re-run since the latest changes.** |
+| Second live account, OEM / Doze / reboot behaviour | **Not yet verified.** |
+
+See the [test report](android/docs/TEST_REPORT.md) and the [architecture / feasibility record](android/docs/ARCHITECTURE.md) for evidence, the attachment matrix and the remaining gates.
 
 ## Build
 
-Use the checked-in Gradle 9.6 wrapper, Android SDK 37 and the JDK 25 daemon toolchain configured by the existing starter. Android Studio can provision the toolchain. SDK location belongs in uncommitted `local.properties`.
+Use the checked-in Gradle 9.6 wrapper, Android SDK 37 and the JDK 25 daemon toolchain configured by the starter. SDK location belongs in uncommitted `local.properties`.
 
 ```sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-```
-
-Built debug APK: [app-debug.apk](android/app/build/outputs/apk/debug/app-debug.apk) (27,664,636 bytes, approximately 26.4 MiB), including the verified lint cleanup.
-
-```sh
-./gradlew :app:connectedDebugAndroidTest
+./gradlew :app:connectedDebugAndroidTest   # device tests; synthetic data, uninstalls the app afterwards
 ./gradlew :app:assembleRelease :app:lintRelease
 ```
 
-The instrumentation suite uses synthetic data and no network credentials. The release APK is unsigned: configure a private release signing key through Android Studio's Generate Signed Bundle/APK flow or an uncommitted signing configuration. Never embed a developer signing key, Gmail password or LLM key in source/build files. Run the encrypted attachment suite on the R8 release before distribution; compiling it does not prove Android compatibility.
+`connectedDebugAndroidTest` **uninstalls the app when it finishes, which erases that device's saved accounts**. Run it on a throwaway emulator.
 
-The starter's AGP 9.5.3 requires its newer Android plugin API. Hilt was updated from 2.57.1 to 2.59.2 after the reported `Android BaseExtension not found` error; KSP 2.3.6 uses the KSP2 path. The corrected debug build succeeded in the user’s terminal. The latest lint run completed with zero warnings/errors and 28 informational update hints. Two dependency lint checks remain unavailable under a documented compatibility exception, so this is not a full release audit. All versions are pinned in `gradle/libs.versions.toml`.
+The release APK is unsigned. Configure a private signing key through Android Studio's Generate Signed Bundle/APK flow or an uncommitted signing configuration; never put a keystore, Gmail password or LLM key in source or build files (`*.jks`, `*.keystore` and `.env*` are git-ignored). Run the encrypted-attachment suite on the R8 release before distributing it. Versions are pinned in `gradle/libs.versions.toml`; the starter's AGP 9.5.3 / Gradle 9.6 / SDK 37 / JDK 25 toolchain is intentionally retained. Compose icons come from `material-icons-extended`.
 
 ## Setup
 
-1. Open the app and review the external LLM disclosure.
-2. Settings → Accounts → **Add Gmail account**. Use a 16-letter Google App Password, with two-step verification enabled. Some Google Workspace / Advanced Protection policies prohibit App Passwords. Do not use a regular Google password. There is no OAuth sign-in in this release.
-3. Add an LLM profile with an HTTPS Anthropic-compatible Messages endpoint, API key and model available to your gateway. Check the displayed effective `/v1/messages` endpoint. Effort can be None. The copied default model is not guaranteed to be available.
-4. Assign that LLM profile to each Gmail account. Set its recipient and mailbox. Add and explicitly assign a local attachment password profile if needed; new accounts default to None.
-5. Test saved connections. The SMTP test authenticates only; no test email is sent. LLM tests can incur a small API charge.
-6. Create a preview. It fetches mail and calls the LLM, but sends nothing and records no delivered coverage. Review issues and tap **Send this saved digest** to email it without a second summary request.
-7. Optionally enable a daily schedule for each account. It generates and sends automatically around the selected time. It starts disabled. A 48-hour window can improve catch-up; the copied default is 24 hours.
+1. Open the app and read the disclosure that mail content goes to your LLM service.
+2. Settings → Accounts → **Add Gmail account**. Use a 16-letter Google App Password (two-step verification required). Some Workspace or Advanced Protection accounts forbid App Passwords. Never use your regular Google password. There is no OAuth sign-in in this release.
+3. Add an LLM profile: an HTTPS Anthropic-compatible Messages endpoint, API key and model. Check the effective `/v1/messages` URL shown. Effort can be None; the default model name is not guaranteed to exist on your gateway.
+4. Assign the LLM profile to each account and set its recipient and mailbox. Add an attachment password profile if you receive protected files; new accounts default to None.
+5. Settings → Diagnostics → **Test all saved connections**. The SMTP test only logs in; no test email is sent. LLM tests can cost a small amount.
+6. Home → **Create digest** → Preview. It fetches mail and calls the LLM but sends nothing and records nothing as delivered. Review it, then tap **Send this digest** to email the saved result without another LLM call.
+7. Optionally turn on a daily schedule per account (Account settings → Daily schedule). It starts off, generates and emails automatically around the chosen time, and Android may delay it. A 48-hour lookback helps catch up after delays; the default is 24 hours.
 
-## Behavior and recovery
+## How it behaves
 
-- Accounts have separate source mail, recipients, schedules, credentials, processing records and outbox coverage. All-account operations queue separate jobs; mail from different accounts is never put in the same summary request.
-- IMAPS uses Gmail TLS, read-only folders and PEEK. Headers are filtered before eligible bodies/attachments are parsed. Gmail X-GM-MSGID identities are preferred, with mailbox/UIDVALIDITY/UID fallback; RFC Message-ID is not the sole dedup key. Own digests are excluded.
-- Main Messages calls stream over verified HTTPS; redirects are disabled. Validated batch results checkpoint separately. Confirmed context overflow/output truncation splits recursively. Missing/invalid summaries become visible Uncategorized placeholders. Merge failures retain individual overviews/highlights.
-- Ready-to-send results are saved before SMTP. Sending is claimed transactionally. Acceptance commits delivery and per-account coverage together. A crash/network loss after submission may produce **Delivery uncertain**, which reserves coverage and never automatically resends.
-- In uncertain recovery, inspect Sent mail, run a read-only stable-ID reconciliation, mark as sent after checking, or explicitly authorize **Send again — may duplicate**. Not finding a Sent copy is not proof of non-delivery. SMTP cannot guarantee exactly-once delivery.
-- WorkManager runs bounded checkpoint units using a shared queue and persistent lease. Calendar slots account for DST gaps/overlaps and persistent slot claims survive history deletion. Delayed old workers coalesce to the latest daily slot. Android Doze, OEM policies, network availability and force-stop can delay work; this is not an exact-time scheduler or always-on server.
-- Preview send checks account enablement, cancellation, stale coverage and unresolved reservations. It retains the displayed recipient snapshot even if settings changed. Cancellation cannot recall a message already submitted.
+- **Accounts are isolated.** Separate credentials, recipients, mailboxes, schedules, processed records and run locks. Mail from different accounts never shares an LLM request. One failing account does not stop the others.
+- **Reading mail.** IMAPS to Gmail with verified TLS, read-only folders and `PEEK`, so mail stays unread. Headers are filtered first; only eligible bodies and attachments are read. Gmail's `X-GM-MSGID` is the preferred identity, with mailbox/UIDVALIDITY/UID as fallback; the RFC Message-ID is never the sole key. Your own digests are skipped.
+- **Fast on a phone.** Mail is read in rounds of up to 24 emails over 6 parallel connections, each reusing one login, and progress is checkpointed after every round. Summaries run as up to 4 parallel batches; a failed batch never discards its siblings' paid-for answers. Unsupported or oversized attachments are skipped before download. Mailbox envelopes seen in the last 6 hours are cached in memory only, so a repeat run lists in about 2.4 s instead of 6 s.
+- **Summaries.** Anthropic-compatible Messages calls stream over verified HTTPS with redirects disabled. Confirmed context overflow or output truncation splits the batch recursively. Model output wrapped in code fences or prose is tolerated; missing or invalid entries become visible *Uncategorized* placeholders; a failed merge falls back to the concatenated overviews. The prompt includes the local date and zone so "today" is correct.
+- **Needs attention** lists real problems only (a locked attachment, an unreadable file, a summary gap), each naming the email and file. Content-cap trimming is a single quiet notice with an **Adjust** link, repeated alerts collapse into "Subject (3 emails)", and a locked attachment with no password profile offers **Add a password profile**, which assigns it to the account when saved.
+- **Delivery safety.** The digest is saved before SMTP, sending is claimed transactionally, and acceptance commits the delivery and per-account coverage together. If a connection drops after submission, the run becomes **Delivery uncertain**: its mail is held back from new digests and it is never resent automatically. You can recheck Sent mail (read-only, matches the stable Message-ID and app header), mark it sent, or explicitly choose **Send again**, which may duplicate. SMTP cannot guarantee exactly-once delivery.
+- **Background work.** WorkManager runs bounded checkpoint units on one shared queue with a persistent lease. Daily slots handle DST gaps and overlaps, and a delayed old worker coalesces into the latest slot instead of replaying every missed day. A run that stops making progress for 15 minutes is re-queued once, then marked Needs attention; a run caught mid-send becomes Delivery uncertain. Android Doze, OEM policies, network loss and force-stop can delay work. This is not an exact-time scheduler or an always-on server.
+- **Accessibility.** Headings, progress and spinner descriptions, labelled reveal buttons, 48 dp minimum touch targets (audited on every reachable screen), light and dark themes, and a navigation rail on wide screens. TalkBack itself has not been run.
+- **Error states.** A digest that cannot be read shows a specific message (damaged format, decryption, storage) with **Retry**. If encrypted app data cannot be opened at all, a full-screen *Storage needs attention* page offers **Retry** and a shortcut to app settings.
 
 ## Privacy and local data
 
-App-private Room payloads use Keystore AES-GCM with record-bound authenticated data and a fresh IV. Saved accounts, secrets, password profiles, source spool, batches and digest payloads are encrypted. IDs, stages, timestamps, schedule slot identifiers, and keyed provider identity hashes are operational plaintext metadata. Room itself is not an encrypted database. DataStore holds appearance, onboarding and retention preferences only.
+Accounts, secrets, password profiles, the source spool, batches and digest payloads are stored in Room encrypted with Android Keystore AES-GCM, a fresh IV and record-bound authenticated data. IDs, stages, timestamps, slot identifiers and keyed provider-identity hashes are plaintext operational metadata. Room itself is not an encrypted database. DataStore holds only appearance, onboarding and retention preferences. Cloud backup and device transfer are disabled; if the Keystore key is lost, re-enter your credentials.
 
-No password/profile data is added to LLM prompts. The key is sent only in `x-api-key`; prompts contain the selected email/attachment text plus public processing instructions. Email content can itself contain personal data and is sent to your chosen service. No analytics or crash-content uploads are configured. All app screens allow mirroring, screenshots and screen recording, including secret editors. Passwords and keys stay masked until explicitly revealed; revealed values are visible in captures. Revealed secrets are not saved in instance state. Cloud backup/device transfer are excluded; losing the Keystore key requires re-entry/clearing unusable local data.
+No password or profile data goes into LLM prompts. The API key is sent only in `x-api-key`. Prompts contain the selected email and attachment text plus public instructions, and that text can contain personal information; it is sent to the service you choose. No analytics, ads or crash-content uploads. Screens can be captured, including secret editors; secrets stay masked until you reveal them and are never saved in instance state.
 
-Source bodies are retained only in encrypted resumable spool, removed after digest preparation/cancellation and expired after 24 hours. Saved history retains summary data and source metadata, not raw bodies/attachment text. Default history retention is 30 days; processing references have independent retention. Explicit text/HTML exports use Android's document picker and contain summaries. Sanitized reports contain platform/version/status counts, no mail content or account addresses.
-
-See [compatibility and remaining gates](android/docs/TEST_REPORT.md) before using production accounts. Live Google/gateway acceptance requires dedicated user-controlled test accounts; no real credentials are requested or committed.
-
-## Lint
-
-Source/resource warnings have been addressed, and new warnings fail the lint task. Dependency/toolchain update suggestions remain visible as informational findings while tested versions stay pinned. Two narrow dependency-check exceptions are documented in [LINT.md](android/docs/LINT.md); the known incompatible Lifecycle checker still omits its two checks. This is not a claim that every dependency was upgraded or every upstream check restored.
-
-The full debug Gradle build, all 19 JVM tests (including both TLS rejection tests), and warnings-as-errors lint passed. The report contains zero warnings/errors and 28 informational dependency-update hints. Instrumentation and release/R8 validation remain separate gates.
+Source bodies exist only in the encrypted spool, are removed after the digest is prepared or cancelled, and expire after 24 hours. History keeps summaries and metadata, not raw bodies. Default history retention is 30 days (7 / 30 / 90 selectable); processing records are kept separately until you reset them. Exports use Android's document picker and contain summaries. Sanitized reports contain version and status counts only.
 
 ## Diagnostic logs
 
-Application logs use the distinct tag **`GS_TRACE`**. In Android Studio use `tag:GS_TRACE`, or run `adb logcat -s GS_TRACE:D '*:S'`. Stable event keys cover screen navigation, UI operations, background work, run stages, mail, LLM requests, extraction and storage. Operation IDs, run UUIDs and durations help correlate events; credentials and mail/model content are excluded. See [LOGGING.md](android/docs/LOGGING.md) for fields, coverage and capture commands.
+Logs use the tag **`GS_TRACE`**: `adb logcat -s GS_TRACE:D '*:S'`. Stable event keys cover navigation, UI actions, background work, run stages, mail, LLM requests, extraction and storage, with operation IDs, run UUIDs and durations for correlation. Credentials and mail or model content are never logged. See [LOGGING.md](android/docs/LOGGING.md).
 
-## Connection feedback
+## Docs
 
-User actions show Toast feedback for errors and completed saves, removals, exports and run controls. LLM profiles have a **Test connection** button for both new and existing profiles. It tests the displayed model/endpoint/settings and any newly entered API key; leaving the replacement key blank uses the saved key. The draft key is used in memory for the test and is saved only when you choose Save. Tests show progress, a completion Toast, and a persistent success/error result. Rejected keys/access, missing keys, network failures and other errors receive distinct feedback; editing the configuration marks the previous result as out of date. Account and diagnostics tests also show a completion summary.
+| | |
+|---|---|
+| [Implementation plan](ANDROID_APP_IMPLEMENTATION_PLAN.md) | Product and engineering specification, with current status per section. |
+| [Architecture](android/docs/ARCHITECTURE.md) | Decisions, pinned dependencies and the license review queue. |
+| [Test report](android/docs/TEST_REPORT.md) | Executed evidence, attachment matrix and remaining gates. |
+| [Lint notes](android/docs/LINT.md) | Warning policy and the two documented dependency exceptions. |
+| [Logging](android/docs/LOGGING.md) | `GS_TRACE` fields, coverage and capture commands. |

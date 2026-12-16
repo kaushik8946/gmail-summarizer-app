@@ -1,4 +1,8 @@
-# Verification report — 14 December 2026
+# Verification report
+
+> **Current status (16 December 2026).** Debug and release builds, `lintDebug` and `lintRelease` pass (0 errors, 0 warnings, 27 informational hints). **44 JVM tests pass** (domain contract 22, logging 7, connection feedback 7, saved content 6, TLS trust 2). Debug APK 35.2 MB; unsigned R8 release APK 8.8 MB. One live Gmail account was exercised on an Android 15 emulator: preview, real send, a scheduled send, the Delivery uncertain recheck, forced error states and stall recovery. The seven instrumented tests passed earlier but have **not been re-run** since the latest changes, and a second live account, Doze / reboot / OEM behaviour, TalkBack and release signing remain open. See section 16 of the implementation plan. The dated sections below are the original evidence and are kept as history; where they quote 17 / 19 tests, 45 warnings or a 27.6 MB APK, this note supersedes them.
+
+## Baseline evidence — 14 December 2026
 
 This report separates authored implementation/tests from executed evidence. Full acceptance from the plan has **not** been reached.
 
