@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Version pins are deliberate. Upgrade notifications remain visible as information;
+         changes to the Kotlin/AGP/Gradle stack require their own compatibility build.
+         Correctness/security findings are still warnings/errors (and warnings fail the build). -->
+    <issue id="GradleDependency,NewerVersionAvailable,AndroidGradlePluginVersion" severity="informational" />
+
+    <!-- PDFBox Android 2.0.27.0 brings this exact bcpkix artifact for local document crypto.
+         Bytecode audit located all three findings in org.bouncycastle.est.jcajce.JcaJceUtils$1/$2,
+         the EST certificate-enrollment helpers. Neither mail nor LLM TLS calls EST or installs
+         a Bouncy Castle trust manager. See docs/LINT.md and TlsTrustTest.
+         Scope to this artifact/version; upgrades or findings in application code are NOT ignored. -->
+    <issue id="TrustAllX509TrustManager">
+        <ignore regexp=".*[/\\]bcpkix-jdk15to18[/\\]1\.72[/\\][^/\\]+[/\\]bcpkix-jdk15to18-1\.72\.jar" />
+    </issue>
+
+    <!-- Lifecycle 2.9.4's embedded lint references a Kotlin light-class method removed from
+         the lint 9.5.3 environment. There is no application call to repair; lint already skips
+         UnsafeLifecycleWhenUsage and RepeatOnLifecycleWrongUsage before emitting this notice.
+         Match the registry AND exact removed API so other broken checkers remain actionable.
+         This exception does not restore these checks; review again with the next toolchain upgrade. -->
+    <issue id="ObsoleteLintCustomCheck">
+        <ignore regexp="(?s).*androidx\.lifecycle\.lint\.LifecycleRuntimeIssueRegistry.*org\.jetbrains\.kotlin\.asJava\.elements\.KtLightModifierList#getKotlinOrigin.*" />
+    </issue>
+</lint>

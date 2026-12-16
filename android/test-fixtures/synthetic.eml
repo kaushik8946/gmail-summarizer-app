@@ -1,0 +1,17 @@
+From: =?UTF-8?Q?Example_Billing?= <billing@example.invalid>
+To: test@example.invalid
+Subject: =?UTF-8?Q?Invoice_=E2=82=B9_1=2C200?=
+Message-ID: <synthetic-001@example.invalid>
+Date: Mon, 14 Dec 2026 08:00:00 +0530
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="synthetic-boundary"
+
+--synthetic-boundary
+Content-Type: text/plain; charset=UTF-8
+
+Synthetic invoice 0012 for INR 1,200 is due 20 December 2026. No real account or payment information.
+--synthetic-boundary
+Content-Type: text/html; charset=UTF-8
+
+<html><head><style>.hidden {display:none}</style></head><body><script>neverExecute()</script><p>Synthetic invoice 0012 for INR 1,200.</p></body></html>
+--synthetic-boundary--

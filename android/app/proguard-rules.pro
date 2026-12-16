@@ -1,0 +1,8 @@
+-keep class com.sun.mail.** { *; }
+-keep class com.sun.activation.** { *; }
+-keep class javax.mail.** { *; }
+-keep class org.apache.poi.poifs.crypt.** { *; }
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
+-dontwarn org.apache.logging.log4j.**
+-dontwarn com.gemalto.jp2.**
