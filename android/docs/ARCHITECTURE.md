@@ -50,7 +50,7 @@ These versions resolved and compiled in the successful debug build. This is not 
 | OkHttp | 4.12.0 | Apache 2.0 |
 | JavaMail Android / activation | 1.6.7 | CDDL / GPL with Classpath Exception; verify redistribution obligations |
 | jsoup | 1.21.2 | MIT |
-| zip4j | 2.11.5 | Apache 2.0 |
+| zip4j | 2.12.0 | Apache 2.0 |
 | PDFBox Android | 2.0.27.0 | Apache 2.0 plus transitive notices |
 | Apache POI core (POIFS only) | 5.4.1 | Apache 2.0 plus transitive notices |
 
