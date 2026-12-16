@@ -389,7 +389,7 @@ Initial conservative device budgets, separate from user-facing content caps:
 - 50 MiB aggregate attachment bytes admitted per run; stream/spool instead of retaining all byte arrays.
 - 50 MiB decompressed output budget per archive and 100 MiB aggregate per run, enforced while reading; declared ZIP size alone is insufficient.
 - First 10 non-directory entries per archive, nesting rule matching section 2.4; 100 entries inspected total per run.
-- At most 100 password candidates per attachment; stop after 15 seconds or the remaining overall extraction budget, whichever comes first. Report budget exhaustion separately from confirmed wrong password.
+- At most 300 password candidates per attachment (the spec's 100 is too few once templates pair several fields; see section 16.2); stop after 15 seconds or the remaining overall extraction budget, whichever comes first. Report budget exhaustion separately from confirmed wrong password.
 - Initial PDF budget 100 pages per attachment; extraction deadline 30 seconds per attachment; one extraction at a time. Validate on lower-memory devices and revise only with recorded evidence.
 - These are proposed Android defaults to tune during the spike. Display applied safety skips in Needs attention. “No content cap” removes a truncation preference, never disables these safety limits.
 
@@ -640,6 +640,7 @@ This section is a record, not a requirement. It states what the repository conta
 - **Needs attention.** Real problems are separated from content-cap notices, repeated action emails collapse into one line, and a locked attachment with no profile offers a shortcut that creates and assigns a password profile.
 - **Stall recovery** is an addition to section 8; it also catches crashes outside the worker's own handlers.
 - **Theme.** Dynamic colour is off by default (a fixed indigo/teal palette) and optional in Settings; dark mode is complete.
+- **Candidate cap raised to 300.** Generated templates can pair every filled field, so 100 truncated real candidates (a name-plus-DOB candidate was dropped in testing). The cap is one constant, `PasswordCandidates.MAX_CANDIDATES`, used by generation, extraction and the editor count.
 - **Templates start empty.** Instead of bundled example templates, filling a field in the password profile editor adds all its case and format variants plus pairings with the other filled fields (section 5, password rules). The list stays editable.
 - **Dependency.** `material-icons-extended` was added for the icon set. It is a new dependency and should be reviewed for APK size.
 

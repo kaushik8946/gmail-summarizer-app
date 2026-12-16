@@ -285,7 +285,7 @@ import java.time.ZoneId
             Field("Sample filename", sampleFilename, { sampleFilename = it; reveal = false })
             val candidates = remember(draft, sampleSender, sampleFilename) { PasswordCandidates.generate(draft, sampleSender, sampleFilename) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${candidates.size} candidate${if (candidates.size == 1) "" else "s"} (max 100)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text("${candidates.size} candidate${if (candidates.size == 1) "" else "s"} (max ${PasswordCandidates.MAX_CANDIDATES})", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Reveal") }
             }
             if (reveal && candidates.isNotEmpty()) Text(candidates.joinToString("\n"), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))

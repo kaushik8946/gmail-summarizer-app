@@ -65,7 +65,7 @@ class DomainContractTest {
         assertEquals(listOf("{PAN}"), PasswordCandidates.withoutTemplatesFor(listOf("{PAN}", "{customKey}", "{CUSTOMKEY}x"), "customKey"))
     }
     @Test fun passwordCandidatesAreBounded() {
-        assertEquals(100, PasswordCandidates.generate(PasswordProfile(literals = (1..200).map(Int::toString)), "", "").size)
+        assertEquals(PasswordCandidates.MAX_CANDIDATES, PasswordCandidates.generate(PasswordProfile(literals = (1..400).map(Int::toString)), "", "").size)
     }
     @Test fun endpointNormalizationAndSecretUrlRejection() {
         assertEquals("https://example.com/gateway/v1/messages", messagesEndpoint("https://example.com/gateway/v1/").toString())

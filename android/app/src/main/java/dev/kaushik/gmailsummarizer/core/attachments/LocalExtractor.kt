@@ -57,7 +57,7 @@ class LocalExtractor @Inject constructor() : AttachmentExtractor {
     private fun time(deadline: Long) { if (System.nanoTime() > deadline) throw AppFailure("EXTRACTION_TIMEOUT", "Extraction time budget reached.") }
     private fun pdf(input: AttachmentInput, deadline: Long): AttachmentText {
         val passwordDeadline = minOf(deadline, System.nanoTime() + 15_000_000_000)
-        for (password in listOf("") + input.passwords.take(100)) {
+        for (password in listOf("") + input.passwords.take(PasswordCandidates.MAX_CANDIDATES)) {
             time(passwordDeadline)
             try {
                 PDDocument.load(input.bytes, password).use { document ->
@@ -81,7 +81,7 @@ class LocalExtractor @Inject constructor() : AttachmentExtractor {
         POIFSFileSystem(ByteArrayInputStream(input.bytes)).use { fs ->
             val decryptor = Decryptor.getInstance(EncryptionInfo(fs))
             val stop = minOf(deadline, System.nanoTime() + 15_000_000_000)
-            for (password in listOf("") + input.passwords.take(100)) {
+            for (password in listOf("") + input.passwords.take(PasswordCandidates.MAX_CANDIDATES)) {
                 time(stop)
                 if (decryptor.verifyPassword(password)) return decryptor.getDataStream(fs).use { boundedRead(it, 25 * 1024 * 1024) }
             }
@@ -116,7 +116,7 @@ class LocalExtractor @Inject constructor() : AttachmentExtractor {
         val good = linkedMapOf<String, AttachmentText>()
         var protected = false
         val passwordStop = minOf(deadline, System.nanoTime() + 15_000_000_000)
-        for (password in listOf("") + input.passwords.take(100)) {
+        for (password in listOf("") + input.passwords.take(PasswordCandidates.MAX_CANDIDATES)) {
             coroutineContext.ensureActive(); time(passwordStop)
             try {
                 ZipInputStream(ByteArrayInputStream(input.bytes), password.toCharArray()).use { zip ->

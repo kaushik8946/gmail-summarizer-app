@@ -7,6 +7,7 @@ import com.tom_roush.pdfbox.pdmodel.*
 import com.tom_roush.pdfbox.pdmodel.encryption.*
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import dev.kaushik.gmailsummarizer.core.attachments.LocalExtractor
+import dev.kaushik.gmailsummarizer.core.attachments.PasswordCandidates
 import dev.kaushik.gmailsummarizer.core.domain.*
 import dev.kaushik.gmailsummarizer.core.model.*
 import kotlinx.coroutines.runBlocking
@@ -76,5 +77,20 @@ import java.util.zip.ZipOutputStream
                 assertTrue(result.text.contains("0012"))
             } finally { file.delete() }
         }
+    }
+    @Test fun generatedTemplatesOpenProtectedFiles() = runBlocking {
+        val fields = mapOf("pan" to "aBcDe1234F", "dob" to "03-02-2001", "name" to "Asha Rao")
+        var templates = emptyList<String>()
+        val filled = mutableSetOf<String>()
+        for (key in fields.keys) { filled += key; templates = PasswordCandidates.withTemplatesFor(templates, filled, key) }
+        val profile = PasswordProfile(fields = fields, templates = templates)
+        val candidates = PasswordCandidates.generate(profile, "bank@example.com", "statement.pdf")
+        for (password in listOf("ABCDE1234F03022001", "abcde1234f0302", "Asha0302", "AshaAbcde1234f", "03022001ASHA")) {
+            assertTrue("candidate missing: $password", password in candidates)
+            val result = extract("statement.pdf", pdf(password), candidates)
+            assertEquals("pdf opened with $password", ExtractionStatus.Ok, result.status)
+            assertTrue(result.text.contains("0012"))
+        }
+        assertEquals(ExtractionStatus.PasswordNotFound, extract("statement.pdf", pdf("unrelated-secret"), candidates).status)
     }
 }

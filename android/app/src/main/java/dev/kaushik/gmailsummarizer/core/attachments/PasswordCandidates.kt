@@ -7,6 +7,8 @@ import java.time.format.ResolverStyle
 import java.util.Locale
 
 object PasswordCandidates {
+    /** Most candidates tried per attachment. Generated templates can pair every filled field, so this is well above the spec's 100. */
+    const val MAX_CANDIDATES = 300
     private val placeholder = Regex("\\{([A-Za-z0-9_]+)\\}")
     private fun title(value: String) = value.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }
     fun fields(profile: PasswordProfile): Map<String, String> = buildMap {
@@ -83,6 +85,6 @@ object PasswordCandidates {
                 addAll(rule.literals); addAll(rule.templates.mapNotNull(::expand))
             }
             addAll(profile.literals); addAll(profile.templates.mapNotNull(::expand))
-        }.filter { it.isNotEmpty() }.distinct().take(100)
+        }.filter { it.isNotEmpty() }.distinct().take(MAX_CANDIDATES)
     }
 }
