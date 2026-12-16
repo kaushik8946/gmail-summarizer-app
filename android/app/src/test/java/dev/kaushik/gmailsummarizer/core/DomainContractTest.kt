@@ -47,6 +47,23 @@ class DomainContractTest {
         }
         assertTrue(PasswordCandidates.generate(PasswordProfile(fields = mapOf("dob" to "31-02-2001"), templates = listOf("{dob_ddmmyyyy}")), "", "").isEmpty())
     }
+    @Test fun templatesStartEmptyAndGrowAsFieldsAreFilled() {
+        assertTrue(PasswordProfile().templates.isEmpty())
+        var t = PasswordCandidates.withTemplatesFor(emptyList(), setOf("pan"), "pan")
+        assertEquals(listOf("{pan}", "{PAN}", "{pan_lower}", "{pan_title}"), t)
+        t = PasswordCandidates.withTemplatesFor(t, setOf("pan", "dob"), "dob")
+        assertTrue(t.containsAll(listOf("{dob_ddmmyyyy}", "{PAN}{dob_ddmmyyyy}", "{dob_ddmmyyyy}{PAN}", "{pan_lower}{dob_ddmm}", "{pan_title}{dob_yyyy}")))
+        assertFalse("{PAN}{pan_lower}" in t)
+        assertEquals(t, PasswordCandidates.withTemplatesFor(t, setOf("pan", "dob"), "dob"))
+        assertTrue(t.indexOf("{dob_ddmmyyyy}") < t.indexOf("{PAN}{dob_ddmmyyyy}"))
+        val cases = PasswordProfile(fields = mapOf("pan" to "aBcDe1234F", "dob" to "03-02-2001"), templates = t)
+        val out = PasswordCandidates.generate(cases, "", "")
+        assertTrue(out.containsAll(listOf("aBcDe1234F", "ABCDE1234F", "abcde1234f", "Abcde1234f", "ABCDE1234F03022001", "abcde1234f0302")))
+        t = PasswordCandidates.withTemplatesFor(t, setOf("pan", "dob", "name"), "name")
+        assertTrue(t.containsAll(listOf("{NAME4}", "{name4_lower}", "{name4_title}", "{NAME}", "{NAME4}{dob_ddmm}", "{PAN}{NAME4}")))
+        assertFalse("{PAN}{name4_lower}" in t)
+        assertEquals(listOf("{PAN}"), PasswordCandidates.withoutTemplatesFor(listOf("{PAN}", "{customKey}", "{CUSTOMKEY}x"), "customKey"))
+    }
     @Test fun passwordCandidatesAreBounded() {
         assertEquals(100, PasswordCandidates.generate(PasswordProfile(literals = (1..200).map(Int::toString)), "", "").size)
     }

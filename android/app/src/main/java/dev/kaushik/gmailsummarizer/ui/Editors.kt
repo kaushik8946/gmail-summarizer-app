@@ -234,14 +234,19 @@ import java.time.ZoneId
             Text("Every field is optional and kept as text, so leading zeros are preserved. Nothing here is sent to the LLM.", style = MaterialTheme.typography.bodyMedium)
         }
         Field("Profile name", draft.label, { draft = draft.copy(label = it) })
-        if (assignTo != null && original == null) Hint("Saving assigns this profile to the account. Tip: many Indian bank and broker statements use your PAN in capitals, so fill PAN and add {PAN} as a template.")
+        if (assignTo != null && original == null) Hint("Saving assigns this profile to the account.")
         SectionLabel("Your details")
         SectionCard {
             val base = listOf("name", "pan", "dob", "mobile", "aadhaar_last4", "account_last4", "customer_id")
             (base + draft.fields.keys).distinct().forEach { name ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { Field(fieldLabel(name), draft.fields[name].orEmpty(), { value -> draft = draft.copy(fields = draft.fields + (name to value)); reveal = false }, secret = true) }
-                    if (name !in base) IconButton(onClick = { draft = draft.copy(fields = draft.fields - name) }) { Icon(Icons.Outlined.Delete, "Remove $name") }
+                    Box(Modifier.weight(1f)) { Field(fieldLabel(name), draft.fields[name].orEmpty(), { value ->
+                        val fields = draft.fields + (name to value)
+                        val added = draft.fields[name].isNullOrBlank() && value.isNotBlank()
+                        val templates = if (added) PasswordCandidates.withTemplatesFor(draft.templates, fields.filterValues(String::isNotBlank).keys, name) else draft.templates
+                        draft = draft.copy(fields = fields, templates = templates); reveal = false
+                    }, secret = true) }
+                    if (name !in base) IconButton(onClick = { draft = draft.copy(fields = draft.fields - name, templates = PasswordCandidates.withoutTemplatesFor(draft.templates, name)) }) { Icon(Icons.Outlined.Delete, "Remove $name") }
                 }
             }
             if (draft.fields["name"].orEmpty().isNotBlank() && PasswordCandidates.fields(draft)["name4"].isNullOrEmpty()) Text("Name has no usable ASCII letters for name4.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -254,8 +259,8 @@ import java.time.ZoneId
         SectionLabel("Passwords to try")
         SectionCard {
             Field("Literal passwords", draft.literals.joinToString("\n"), { draft = draft.copy(literals = splitLines(it)); reveal = false }, multiline = true, secret = true, hint = "One per line")
-            Field("Templates", draft.templates.joinToString("\n"), { draft = draft.copy(templates = splitLines(it)); reveal = false }, multiline = true, hint = "One per line, tried in order")
-            Hint("Placeholders include {PAN}, {pan_lower}, {NAME4}, {name4_lower}, {dob_ddmmyyyy}, {dob_ddmm}, {mobile_last4} and your custom fields. Templates with missing fields are skipped.")
+            Field("Templates", draft.templates.joinToString("\n"), { draft = draft.copy(templates = splitLines(it)); reveal = false }, multiline = true, hint = "One per line, tried in order. Empty until you fill a field.")
+            Hint("Filling a field adds every form of it: as typed, UPPER {PAN}, lower {pan_lower} and Title {pan_title}, each date format of your birth date, and pairings with your other fields. You can edit or remove any line. Templates with missing fields are skipped.")
         }
         SectionLabel("Sender rules")
         Hint("A rule applies when its text appears in the sender or filename (case-insensitive). Matching rules are tried first, then global literals, then global templates.")

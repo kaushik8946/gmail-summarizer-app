@@ -53,10 +53,9 @@ fun defaultCategories() = listOf(
 @Serializable data class PasswordRule(val match: String, val literals: List<String> = emptyList(), val templates: List<String> = emptyList())
 @Serializable data class PasswordProfile(
     val id: String = newId(), val label: String = "Attachment passwords", val fields: Map<String, String> = emptyMap(),
-    val literals: List<String> = emptyList(), val templates: List<String> = DEFAULT_TEMPLATES,
+    val literals: List<String> = emptyList(), val templates: List<String> = emptyList(),
     val rules: List<PasswordRule> = emptyList()
 )
-val DEFAULT_TEMPLATES = listOf("{PAN}", "{pan_lower}", "{PAN}{dob_ddmmyyyy}", "{pan_lower}{dob_ddmmyyyy}", "{dob_ddmmyyyy}", "{dob_ddmm}{mobile_last4}", "{NAME4}{dob_ddmm}", "{name4_lower}{dob_ddmm}", "{name4_lower}{dob_ddmmyyyy}", "{mobile}", "{aadhaar_last4}", "{account_last4}", "{customer_id}")
 
 @Serializable data class Issue(val code: String, val detail: String, val sourceId: Int? = null)
 @Serializable data class MailReference(val accountId: String, val mailbox: String, val uidValidity: Long, val uid: Long, val providerId: String, val rfcId: String? = null)
