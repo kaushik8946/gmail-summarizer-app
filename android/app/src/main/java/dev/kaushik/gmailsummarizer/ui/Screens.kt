@@ -197,7 +197,7 @@ fun friendlyStamp(time: Long): String {
 @Composable fun Home(vm: AppViewModel, state: AppState, filter: String?, changeFilter: (String?) -> Unit, nav: NavHostController) {
     var runSheet by remember { mutableStateOf(false) }
     val accounts = state.accounts.filter { filter == null || it.id == filter }
-    Page("Gmail Summarizer", subtitle = "Make room for what matters.") {
+    Page("Gmail Summarizer") {
         if (state.accounts.isEmpty()) {
             SectionCard {
                 EmptyState(Icons.Outlined.Inbox, "Connect your first Gmail account", "Add a Gmail account and an LLM profile, then create a preview digest.") {
