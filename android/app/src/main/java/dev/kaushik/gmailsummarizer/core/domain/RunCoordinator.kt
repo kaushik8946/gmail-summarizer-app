@@ -105,7 +105,7 @@ class RunCoordinator @Inject constructor(private val repo: Repository, private v
                                 if (retry == null) retry = failure
                             } else {
                                 if (failure !is AppFailure || failure.code in setOf("MAIL_AUTH", "MAIL_ID_CHANGED", "SOURCE_BUDGET")) throw failure
-                                parsed += ParsedMail(index + 1, header.reference, header.sender, header.subject, header.date, "", issues = listOf(Issue("MAIL_UNREADABLE", "This email could not be parsed; review the original.", index + 1)))
+                                parsed += ParsedMail(index + 1, header.reference, header.sender, header.subject, header.date, "", issues = listOf(Issue("MAIL_UNREADABLE", "This email could not be parsed; review the original.", index + 1)), senderName = header.senderName)
                             }
                         }
                         retry?.let { failure ->

@@ -41,17 +41,23 @@ fun attention(issues: List<Issue>, source: List<ParsedMail>): Attention {
         passwordsFailed = problems.any { it.code == "ATTACHMENT_${ExtractionStatus.PasswordNotFound}" })
 }
 
+/** One "Action required" entry; [count] > 1 when identical alerts from one sender were folded together. */
+data class ActionItem(val subject: String, val count: Int, val sender: String, val senderName: String, val category: String)
+
 /**
- * "Action required" lines, with repeats from one sender and subject (e.g. three identical OTP alerts) folded
- * into a single line with a count. Order follows the first occurrence.
+ * "Action required" items, with repeats from one sender and subject (e.g. three identical OTP alerts) folded
+ * into a single item with a count. Order follows the first occurrence.
  */
-fun actionLines(summary: SummaryResponse, source: List<ParsedMail>): List<String> {
+fun actionItems(summary: SummaryResponse, source: List<ParsedMail>): List<ActionItem> {
     val byId = source.associateBy { it.id }
     return summary.emails.filter { it.action_required }
-        .map { byId[it.id] }
-        .groupBy { mail -> (mail?.sender.orEmpty().lowercase() to mail?.subject.orEmpty().trim().replace(Regex("\\s+"), " ").lowercase()) }
+        .map { it to byId[it.id] }
+        .groupBy { (_, mail) -> (mail?.sender.orEmpty().lowercase() to mail?.subject.orEmpty().trim().replace(Regex("\\s+"), " ").lowercase()) }
         .values.map { group ->
-            val subject = group.first()?.subject.orEmpty().trim().replace(Regex("\\s+"), " ").ifBlank { "(no subject)" }
-            if (group.size > 1) "$subject (${group.size} emails)" else subject
+            val (entry, mail) = group.first()
+            ActionItem(mail?.subject.orEmpty().trim().replace(Regex("\\s+"), " ").ifBlank { "(no subject)" }, group.size, mail?.sender.orEmpty(), mail?.senderName.orEmpty(), entry.category)
         }
 }
+
+fun actionLines(summary: SummaryResponse, source: List<ParsedMail>): List<String> =
+    actionItems(summary, source).map { if (it.count > 1) "${it.subject} (${it.count} emails)" else it.subject }

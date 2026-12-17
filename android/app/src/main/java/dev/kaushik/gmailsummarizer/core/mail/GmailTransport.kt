@@ -7,6 +7,7 @@ import com.sun.mail.imap.IMAPMessage
 import dev.kaushik.gmailsummarizer.core.attachments.*
 import dev.kaushik.gmailsummarizer.core.data.Repository
 import dev.kaushik.gmailsummarizer.core.digest.attachmentIssueText
+import dev.kaushik.gmailsummarizer.core.digest.cleanSenderName
 import dev.kaushik.gmailsummarizer.core.domain.*
 import dev.kaushik.gmailsummarizer.core.model.*
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +26,7 @@ private val UID_FIELD = Regex("\\bUID ([0-9]+)")
 private val GM_MSGID_FIELD = Regex("X-GM-MSGID ([0-9]+)")
 
 /** Envelope facts kept in memory only (never persisted) so repeat runs skip re-fetching them. */
-private data class CachedHeader(val sender: String, val subject: String, val date: Long?, val invalidDate: Boolean, val providerId: String, val rfcId: String?, val ownDigest: Boolean)
+private data class CachedHeader(val sender: String, val subject: String, val date: Long?, val invalidDate: Boolean, val providerId: String, val rfcId: String?, val ownDigest: Boolean, val senderName: String = "")
 
 private object HeaderCache {
     private const val MAX_ENTRIES = 6000
@@ -148,11 +149,12 @@ class GmailTransport @Inject constructor(private val repo: Repository, private v
                     val uid = folder.getUID(message)
                     if (uid <= 0) continue
                     val subject = message.subject.orEmpty().take(4096)
-                    val sender = (message.from?.firstOrNull() as? InternetAddress)?.address.orEmpty()
+                    val from = message.from?.firstOrNull() as? InternetAddress
+                    val sender = from?.address.orEmpty()
                     learned[uid] = CachedHeader(sender, subject, message.sentDate?.time ?: message.receivedDate?.time, message.sentDate == null,
                         gmailIds[uid]?.let { "gmail:$it" } ?: "imap:${account.mailbox}:$uidValidity:$uid",
                         message.getHeader("Message-ID")?.firstOrNull()?.take(1000),
-                        message.getHeader("X-Gmail-Summarizer") != null || (subject.startsWith("Gmail Digest - ") && sender.equals(account.email, true)))
+                        message.getHeader("X-Gmail-Summarizer") != null || (subject.startsWith("Gmail Digest - ") && sender.equals(account.email, true)), cleanSenderName(from?.personal, sender))
                 }
                 HeaderCache.remember(account.id, account.mailbox, uidValidity, learned)
                 AppLog.event(LogEvent.MAIL_HEADER_CACHE, count = candidates.size - fresh.size)
@@ -162,7 +164,7 @@ class GmailTransport @Inject constructor(private val repo: Repository, private v
                     val known = learned[uid] ?: cached[uid] ?: return@mapNotNull null
                     val date = known.date ?: until
                     if (date < since || date > until) return@mapNotNull null
-                    MailHeader(MailReference(account.id, account.mailbox, uidValidity, uid, known.providerId, known.rfcId), known.sender, known.subject, date, known.ownDigest, known.invalidDate)
+                    MailHeader(MailReference(account.id, account.mailbox, uidValidity, uid, known.providerId, known.rfcId), known.sender, known.subject, date, known.ownDigest, known.invalidDate, known.senderName)
                 }
             } finally { if (folder.isOpen) folder.close(false) }
         } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
@@ -257,7 +259,7 @@ class GmailTransport @Inject constructor(private val repo: Repository, private v
                 val body = rawBody.cappedCodePoints(settings.bodyChars)
                 if (body != rawBody) issues += Issue("BODY_TRUNCATED", "Email body content cap applied.", id)
                 if (header.invalidDate) issues += Issue("INVALID_DATE", "Missing or invalid Date header; server INTERNALDATE used, or run start if unavailable.", id)
-                ParsedMail(id, header.reference, header.sender, header.subject, header.date, body, attachments, issues)
+                ParsedMail(id, header.reference, header.sender, header.subject, header.date, body, attachments, issues, header.senderName)
             } finally { if (shared == null && folder.isOpen) folder.close(false) }
         } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
         finally { diagnostic.close() }
