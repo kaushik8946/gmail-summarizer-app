@@ -55,7 +55,8 @@ import javax.inject.Inject
         repo.dao.accountRuns(account.id).filter { Stage.valueOf(it.stage) !in terminalStages }.forEach { scheduler.cancelRun(RunId(it.id)) }
         repo.removeAccount(account.id); messages.emit("Gmail account removed."); done()
     }
-    fun saveProfile(profile: LlmProfile, key: String?, done: () -> Unit) = action(LogEvent.UI_SAVE_PROFILE) { repo.saveProfile(profile, key); messages.emit("LLM profile saved."); done() }
+    private var passedTest: Pair<LlmProfile, String?>? = null
+    fun saveProfile(profile: LlmProfile, key: String?, done: () -> Unit) = action(LogEvent.UI_SAVE_PROFILE) { repo.saveProfile(profile, key, tested = passedTest == (profile to key?.trim()?.takeIf(String::isNotBlank))); messages.emit("LLM profile saved."); done() }
     fun savePassword(profile: PasswordProfile, assignTo: String? = null, done: () -> Unit) = action(LogEvent.UI_SAVE_PASSWORD) {
         require(profile.label.isNotBlank()) { "Enter a profile label." }
         require(profile.fields.keys.all { Regex("[a-zA-Z][a-zA-Z0-9_]*").matches(it) }) { "Custom keys must use letters, digits and underscores." }
@@ -119,6 +120,12 @@ import javax.inject.Inject
                 llm.testConfiguration(profile, apiKey?.trim()?.takeIf(String::isNotBlank))
             }
             checks.value = listOf(result)
+            val key = apiKey?.trim()?.takeIf(String::isNotBlank)
+            passedTest = if (result.ok) profile to key else null
+            // A saved, unchanged profile that passes is marked tested right away (the editor otherwise tests drafts only).
+            val stored = repo.get<LlmProfile>(profile.id)
+            if (result.ok && key == null && stored != null && stored.copy(testedFingerprint = null) == profile.copy(testedFingerprint = null))
+                repo.put(stored.id, "llm", stored.copy(testedFingerprint = dev.kaushik.gmailsummarizer.core.llm.profileFingerprint(stored)))
             messages.emit(connectionTestNotice(listOf(result)))
         } finally { busy.value = false }
     }

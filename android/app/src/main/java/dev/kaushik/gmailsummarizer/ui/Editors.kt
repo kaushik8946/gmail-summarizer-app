@@ -127,7 +127,7 @@ import java.time.ZoneId
     val busy by vm.busy.collectAsStateWithLifecycle()
     var testedDraft by remember(original?.id) { mutableStateOf<LlmProfile?>(null) }
     var keyChangedSinceTest by remember(original?.id) { mutableStateOf(false) }
-    FormPage(if (original == null) "Add LLM profile" else "LLM profile", nav, draft != original || key.isNotBlank(), { vm.saveProfile(draft, key.takeIf(String::isNotBlank)) { nav.popBackStack() } }) {
+    FormPage(if (original == null) "Add LLM profile" else "LLM profile", nav, draft.copy(testedFingerprint = null) != original?.copy(testedFingerprint = null) || key.isNotBlank(), { vm.saveProfile(draft, key.takeIf(String::isNotBlank)) { nav.popBackStack() } }) {
         SectionLabel("Endpoint")
         SectionCard {
             Field("Profile name", draft.label, { draft = draft.copy(label = it) })

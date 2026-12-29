@@ -39,14 +39,15 @@ import javax.inject.Singleton
         } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
         finally { diagnostic.close() }
     }
-    suspend fun saveProfile(profile: LlmProfile, key: String?) = db.withTransaction {
+    suspend fun saveProfile(profile: LlmProfile, key: String?, tested: Boolean = false) = db.withTransaction {
         val diagnostic = AppLog.begin(LogEvent.STORE_SAVE_PROFILE)
         try {
             require(profile.model.isNotBlank() && profile.maxTokens > 0 && profile.label.isNotBlank()) { "Label, model and positive token limit are required." }
             dev.kaushik.gmailsummarizer.core.llm.messagesEndpoint(profile.baseUrl)
             if (key != null) { require(key.isNotBlank()) { "Enter an API key." }; put(profile.keyRef, "secret", key.trim()) }
             else require(dao.record(profile.keyRef) != null) { "Enter an API key." }
-            put(profile.id, "llm", profile.copy(revision = newId(), testedFingerprint = null))
+            val saved = profile.copy(revision = newId(), testedFingerprint = null)
+            put(profile.id, "llm", if (tested) saved.copy(testedFingerprint = dev.kaushik.gmailsummarizer.core.llm.profileFingerprint(saved)) else saved)
         } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
         finally { diagnostic.close() }
     }
