@@ -48,7 +48,19 @@ fun defaultCategories() = listOf(
 )
 @Serializable data class Schedule(
     val enabled: Boolean = false, val time: String = "08:00", val zone: String = "",
-    val wifiOnly: Boolean = false, val charging: Boolean = false, val version: String = newId()
+    val wifiOnly: Boolean = false, val charging: Boolean = false, val version: String = newId(),
+    val retrySameDay: Boolean = false, val retryNextDay: Boolean = false, val retryHours: Int = 2
+)
+fun backlogId(account: String, date: String) = "backlog:$account:$date"
+/** A scheduled day that did not produce a digest. Kept until that day is delivered, has no mail, or is cancelled. */
+@Serializable data class BacklogItem(
+    val accountId: String, val date: String, val zone: String, val code: String, val reason: String,
+    /** The latest run for that day, when there is one; a day the app never ran has none. */
+    val runId: String? = null, val failures: Int = 1,
+    /** Failure kind the user was last told about: one alert per day and kind, never one per retry. */
+    val alerted: String = "",
+    /** Still to be tried in the retry cycle that is running now. */
+    val pending: Boolean = false
 )
 @Serializable data class PasswordRule(val match: String, val literals: List<String> = emptyList(), val templates: List<String> = emptyList())
 @Serializable data class PasswordProfile(
@@ -66,8 +78,11 @@ fun defaultCategories() = listOf(
 @Serializable data class SummaryEntry(val id: Int, val category: String, val summary: String, val key_points: List<String> = emptyList(), val amounts: List<String> = emptyList(), val deadlines: List<String> = emptyList(), val action_required: Boolean = false)
 @Serializable data class SummaryResponse(val overview: String, val highlights: List<String>, val emails: List<SummaryEntry>, val issues: List<Issue> = emptyList(), val inputTokens: Int = 0, val outputTokens: Int = 0)
 @Serializable data class OverviewAndHighlights(val overview: String, val highlights: List<String>)
-@Serializable data class RunRequest(val accountId: String, val preview: Boolean = true, val hours: Int? = null, val maxEmails: Int? = null, val reprocess: Boolean = false, val slot: String? = null)
-@Serializable data class RunSnapshot(val account: Account, val llm: LlmProfile, val processing: Processing, val request: RunRequest, val started: Long = Instant.now().toEpochMilli(), val zone: String = java.time.ZoneId.systemDefault().id)
+@Serializable data class RunRequest(val accountId: String, val preview: Boolean = true, val hours: Int? = null, val maxEmails: Int? = null, val reprocess: Boolean = false, val slot: String? = null, val windowEnd: Long? = null)
+@Serializable data class RunSnapshot(val account: Account, val llm: LlmProfile, val processing: Processing, val request: RunRequest, val started: Long = Instant.now().toEpochMilli(), val zone: String = java.time.ZoneId.systemDefault().id) {
+    /** End of the mail window: a backlog day ends at that day's slot, otherwise at run start. */
+    val windowEnd: Long get() = request.windowEnd ?: started
+}
 @Serializable data class DigestPayload(val snapshot: RunSnapshot, val source: List<ParsedMail>, val summary: SummaryResponse, val subject: String, val text: String, val html: String, val mimeId: String, val issues: List<Issue>, val promptHash: String)
 @Serializable enum class Stage { Queued, Checking, Fetching, Extracting, Summarizing, Rendering, PreviewReady, ReadyToSend, Sending, Sent, DeliveryUncertain, RetryScheduled, NeedsAttention, Failed, Cancelled, NoNewMail }
 val terminalStages = setOf(Stage.PreviewReady, Stage.Sent, Stage.DeliveryUncertain, Stage.NeedsAttention, Stage.Failed, Stage.Cancelled, Stage.NoNewMail)

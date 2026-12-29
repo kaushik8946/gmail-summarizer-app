@@ -246,10 +246,10 @@ private val ContentMaxWidth = 720.dp
     }
 }
 
-@Composable fun Field(label: String, value: String, change: (String) -> Unit, secret: Boolean = false, multiline: Boolean = false, error: String? = null, numeric: Boolean = false, hint: String? = null) {
+@Composable fun Field(label: String, value: String, change: (String) -> Unit, secret: Boolean = false, multiline: Boolean = false, error: String? = null, numeric: Boolean = false, hint: String? = null, enabled: Boolean = true) {
     var reveal by remember { mutableStateOf(false) }
     OutlinedTextField(
-        value = value, onValueChange = change, label = { Text(label) }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
+        value = value, onValueChange = change, label = { Text(label) }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, enabled = enabled,
         singleLine = !multiline, minLines = if (multiline) 3 else 1, maxLines = if (multiline) 12 else 1,
         keyboardOptions = if (numeric) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
         visualTransformation = if (secret && !reveal) PasswordVisualTransformation() else VisualTransformation.None,

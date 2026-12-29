@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
- data class AppState(val accounts: List<Account> = emptyList(), val profiles: List<LlmProfile> = emptyList(), val passwords: List<PasswordProfile> = emptyList(), val runs: List<RunRow> = emptyList(), val preferences: UiPreferences = UiPreferences(), val processing: Processing = Processing(), val loading: Boolean = true, val error: String? = null)
+ data class AppState(val accounts: List<Account> = emptyList(), val profiles: List<LlmProfile> = emptyList(), val passwords: List<PasswordProfile> = emptyList(), val runs: List<RunRow> = emptyList(), val preferences: UiPreferences = UiPreferences(), val processing: Processing = Processing(), val loading: Boolean = true, val error: String? = null, val backlog: List<BacklogItem> = emptyList())
 @HiltViewModel class AppViewModel @Inject constructor(
     val repo: Repository, val preferences: Preferences, val scheduler: Scheduler,
     private val mail: MailSource, private val delivery: DigestDelivery, private val llm: LlmGateway
@@ -32,7 +32,9 @@ import javax.inject.Inject
     fun retryState() { reload.value += 1 }
     @OptIn(ExperimentalCoroutinesApi::class)
     val state = reload.flatMapLatest {
-        combine(foundation, repo.dao.observeRecords("defaults")) { base, rows -> base.copy(processing = rows.firstOrNull()?.let { repo.decode<Processing>(it) } ?: Processing()) }
+        combine(foundation, repo.dao.observeRecords("defaults"), repo.dao.observeRecords("backlog")) { base, rows, owed ->
+            base.copy(processing = rows.firstOrNull()?.let { repo.decode<Processing>(it) } ?: Processing(), backlog = owed.mapNotNull { runCatching { repo.decode<BacklogItem>(it) }.getOrNull() })
+        }
             .catch { failure -> AppLog.failure(LogEvent.UI_STATE, failure); emit(AppState(loading = false, error = "Encrypted data could not be opened. Unlock the device. If its Keystore key was lost, re-entry or clearing app storage is required.")) }
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppState())
@@ -144,6 +146,11 @@ import javax.inject.Inject
         if (out != null) repo.dao.updateOutbox(out.copy(state = Stage.ReadyToSend.name))
         scheduler.continueRun(id)
         messages.emit("Run queued to continue.")
+    }
+    /** Runs the owed days one after another, oldest first, whatever the retry toggles say. */
+    fun runBacklog(accountId: String) = action(LogEvent.UI_RUN_BACKLOG) {
+        val started = scheduler.startCycle(accountId)
+        messages.emit(if (started != null) "Missed days are running one by one." else "Nothing to run right now. Another run may be in progress, or the account needs repair.")
     }
     fun cancel(id: String) = action(LogEvent.UI_CANCEL) { scheduler.cancelRun(RunId(id)); messages.emit("Cancellation requested. Submitted email cannot be recalled.") }
     suspend fun loadDigest(id: String): DigestPayload? = repo.dao.outbox(id)?.let(repo::digest)

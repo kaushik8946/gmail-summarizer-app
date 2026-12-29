@@ -55,8 +55,9 @@ class RunCoordinator @Inject constructor(private val repo: Repository, private v
                 Stage.Fetching, Stage.Extracting -> {
                     dao.deleteBatches(id)
                     repo.stage(id, Stage.Fetching, "Finding eligible mail without changing read state.")
-                    val cutoff = snapshot.started - snapshot.processing.hours * 3_600_000L
-                    val candidates = mail.listCandidates(executionAccount, cutoff, snapshot.started)
+                    val end = snapshot.windowEnd
+                    val cutoff = end - snapshot.processing.hours * 3_600_000L
+                    val candidates = mail.listCandidates(executionAccount, cutoff, end)
                     AppLog.event(LogEvent.RUN_CANDIDATES, runId = id, count = candidates.size)
                     val eligible = mutableListOf<MailHeader>()
                     for (header in candidates) {

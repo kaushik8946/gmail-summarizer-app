@@ -38,6 +38,7 @@ import org.junit.runner.RunWith
     private val delivery = object : DigestDelivery {
         override suspend fun testSend(accountId: AccountId): ConnectionCheck = error(unused)
         override suspend fun send(account: Account, digest: DigestPayload): DeliveryOutcome = error(unused)
+        override suspend fun sendNotice(account: Account, subject: String, text: String): Boolean = error(unused)
     }
     private val llm = object : LlmGateway {
         override suspend fun test(profileId: LlmProfileId): ConnectionCheck = error(unused)

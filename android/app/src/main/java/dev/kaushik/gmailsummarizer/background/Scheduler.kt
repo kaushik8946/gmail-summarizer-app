@@ -80,11 +80,12 @@ const val STALL_AFTER_MS = 15 * 60_000L
      * Runs idle longer than any single step can take are re-queued once, then marked Needs attention.
      * A run caught mid-send is never retried: it becomes Delivery uncertain.
      */
-    suspend fun recoverStalledRuns(now: Long = System.currentTimeMillis()) {
+    suspend fun recoverStalledRuns(now: Long = System.currentTimeMillis()): List<String> {
         val diagnostic = AppLog.begin(LogEvent.SCHEDULE_RECOVER_STALLED)
+        val gaveUp = mutableListOf<String>()
         try {
             val lease = repo.dao.lease()
-            if (lease != null && lease.expires > now) return
+            if (lease != null && lease.expires > now) return gaveUp
             for (row in repo.dao.runs()) {
                 val stage = Stage.valueOf(row.stage)
                 if (stage in terminalStages || stage == Stage.RetryScheduled || now - row.updated < STALL_AFTER_MS) continue
@@ -98,12 +99,140 @@ const val STALL_AFTER_MS = 15 * 60_000L
                         repo.dao.updateRun(row.copy(attempts = row.attempts + 1, status = "Stopped unexpectedly; resuming.", updated = now))
                         continueRun(row.id)
                     }
-                    else -> repo.stage(row.id, Stage.NeedsAttention, "Processing stopped unexpectedly. Tap Resume to try again.")
+                    else -> { repo.stage(row.id, Stage.NeedsAttention, "Processing stopped unexpectedly. Tap Resume to try again."); gaveUp += row.id }
                 }
                 AppLog.event(LogEvent.SCHEDULE_RECOVER_STALLED, runId = row.id, stage = stage)
             }
+            return gaveUp
         } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
         finally { diagnostic.close() }
+    }
+    /**
+     * Records a scheduled day that produced no digest. Manual runs and previews have no slot and never land here.
+     * Returns the item while the user has not yet been told about this kind of failure for this day.
+     */
+    suspend fun recordFailure(runId: String, code: String, reason: String): BacklogItem? {
+        val diagnostic = AppLog.begin(LogEvent.BACKLOG_SAVED, runId = runId)
+        try {
+            val (row, snapshot, date) = scheduledDay(runId) ?: return null
+            val existing = repo.backlog(row.accountId).firstOrNull { it.date == date }
+            val item = existing?.copy(failures = existing.failures + 1, code = code, reason = reason, runId = runId)
+                ?: BacklogItem(row.accountId, date, snapshot.zone, code, reason, runId = runId)
+            repo.putBacklog(item)
+            repo.get<Account>(row.accountId)?.let { scheduleSameDayRetry(it) }
+            return item.takeUnless { it.alerted == failureKind(code).name }
+        } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
+        finally { diagnostic.close() }
+    }
+    /** A day with no run to point at: the slot worker came late and skipped it. Saved without an alert; nothing failed. */
+    suspend fun saveMissedDays(account: Account, task: SlotTask, scheduled: LocalDate, latest: LocalDate) {
+        for (day in missedDays(scheduled, latest)) {
+            if (repo.dao.slot("${account.id}:${task.version}:$day:${task.zone}") != null) continue
+            if (repo.backlog(account.id).any { it.date == day.toString() }) continue
+            repo.putBacklog(BacklogItem(account.id, day.toString(), task.zone, "SLOT_MISSED", "The app did not run at the scheduled time.", alerted = FailureKind.Other.name))
+            AppLog.event(LogEvent.BACKLOG_SAVED)
+        }
+    }
+    /**
+     * Called once a scheduled run has ended in a failure state. Saves the day, then tells the user once per kind:
+     * a Gmail problem is a phone notification only; Gmail working but the LLM failing is a notification and an email.
+     * Then the retry cycle goes on to the next owed day, so one stubborn day cannot hold up the others.
+     */
+    suspend fun onScheduledFailure(runId: String, code: String, reason: String, alerts: AlertSink) {
+        val (row) = scheduledDay(runId) ?: return   // manual runs and previews are not scheduled days: nothing to save or continue
+        val item = recordFailure(runId, code, reason)
+        if (item != null) {
+            val account = repo.get<Account>(item.accountId)
+            val kind = failureKind(item.code)
+            if (account != null) {
+                repo.putBacklog(item.copy(alerted = kind.name))
+                runCatching { alerts.notify(account, item, kind) }.onFailure { AppLog.failure(LogEvent.ALERT_SENT, it) }
+                if (kind == FailureKind.Llm) runCatching { alerts.email(account, item) }.onFailure { AppLog.failure(LogEvent.NOTICE_EMAIL, it) }
+            }
+        }
+        if (repo.backlog(row.accountId).any { it.pending }) drainBacklog(row.accountId)
+    }
+    /** The run, its snapshot and the day it belongs to, for a scheduled or backlog run only. Manual runs and previews give null. */
+    private suspend fun scheduledDay(runId: String): Triple<RunRow, RunSnapshot, String>? {
+        val row = repo.dao.run(runId) ?: return null
+        val snapshot = repo.snapshot(row)
+        if (snapshot.request.preview) return null
+        val date = snapshot.request.slot?.let(::slotDay) ?: return null
+        return Triple(row, snapshot, date)
+    }
+    /**
+     * A scheduled run that ended Sent or NoNewMail: its day is no longer owed. Then the retry cycle moves on to the
+     * next owed day. Today's own run starts a cycle only when "Retry on the next day" is on. Runs without a slot
+     * (manual, preview) are ignored.
+     */
+    suspend fun onScheduledSuccess(runId: String) {
+        val (row, _, date) = scheduledDay(runId) ?: return
+        val owed = repo.backlog(row.accountId)
+        val wasOwed = owed.any { it.date == date }
+        if (wasOwed) { repo.clearBacklog(row.accountId, date); AppLog.event(LogEvent.BACKLOG_CLEARED, runId = runId) }
+        val rest = owed.filter { it.date != date }
+        if (rest.isEmpty()) { work.cancelUniqueWork("backlog:${row.accountId}"); return }
+        val account = repo.get<Account>(row.accountId) ?: return
+        if (startsNextDayCycle(account.schedule, wasOwed)) rest.forEach { repo.putBacklog(it.copy(pending = true)) }
+        if (rest.any { it.pending } || startsNextDayCycle(account.schedule, wasOwed)) drainBacklog(row.accountId)
+    }
+    /** "Run backlog now" and a same-day retry both start a cycle: every owed day becomes pending, oldest first. */
+    suspend fun startCycle(accountId: String): RunId? {
+        repo.backlog(accountId).forEach { repo.putBacklog(it.copy(pending = true)) }
+        return drainBacklog(accountId)
+    }
+    /**
+     * Starts the oldest pending day, one at a time, so three missed days produce three separate digests. A failed run
+     * is resumed in place, which keeps that day's window and any summaries already paid for; a day that never ran, or
+     * whose saved state would fail the same way again, gets a fresh run whose mail window ends at that day's slot time.
+     * Each day is attempted once per cycle: it stops being pending when started, so a failing day goes to the back.
+     */
+    suspend fun drainBacklog(accountId: String): RunId? {
+        val diagnostic = AppLog.begin(LogEvent.BACKLOG_DRAIN)
+        try {
+            val account = repo.get<Account>(accountId)?.takeIf { it.enabled && !it.authPaused } ?: return null
+            if (repo.dao.accountRuns(accountId).any { Stage.valueOf(it.stage) !in terminalStages }) return null
+            val item = pendingInOrder(repo.backlog(accountId)).firstOrNull() ?: return null
+            repo.putBacklog(item.copy(pending = false))   // the attempt is consumed up front, so a throw below cannot loop
+            val failed = item.runId?.let { repo.dao.run(it) }
+            if (failed != null && item.code !in FRESH_RUN_CODES && Stage.valueOf(failed.stage) in setOf(Stage.NeedsAttention, Stage.Failed)) {
+                if (resumeRun(failed.id)) return RunId(failed.id)
+                return drainBacklog(accountId)
+            }
+            val zone = runCatching { ZoneId.of(item.zone) }.getOrDefault(ZoneId.systemDefault())
+            val end = dailyInstant(LocalDate.parse(item.date), LocalTime.parse(account.schedule.time), zone).toEpochMilli()
+            val slot = "backlog:${account.id}:${item.date}:${newId()}"
+            val id = enqueueRun(RunRequest(account.id, preview = false, slot = slot, windowEnd = end))
+            repo.putBacklog(item.copy(runId = id.value, pending = false))
+            return id
+        } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
+        finally { diagnostic.close() }
+    }
+    /** Same rule as the Resume button; a run that is sending, sent or uncertain is never touched. */
+    private suspend fun resumeRun(id: String): Boolean {
+        val row = repo.dao.run(id) ?: return false
+        val out = repo.dao.outbox(id)
+        if (out?.state in setOf(Stage.Sending.name, Stage.DeliveryUncertain.name, Stage.Sent.name)) return false
+        val spool = repo.dao.spool(id)
+        val now = System.currentTimeMillis()
+        val next = resumeStage(out != null, spool?.complete == true && spool.created > now - 86_400_000)
+        repo.dao.updateRun(row.copy(stage = next.name, status = "Retrying a missed day.", cancelled = false, attempts = 0, updated = now))
+        if (out != null) repo.dao.updateOutbox(out.copy(state = Stage.ReadyToSend.name))
+        continueRun(id)
+        return true
+    }
+    /** Repeats every N hours until the next scheduled daily run, which takes over. */
+    suspend fun scheduleSameDayRetry(account: Account) {
+        val schedule = account.schedule
+        if (!schedule.retrySameDay || !schedule.enabled) return
+        val zone = if (schedule.zone.isBlank()) ZoneId.systemDefault() else runCatching { ZoneId.of(schedule.zone) }.getOrDefault(ZoneId.systemDefault())
+        val now = Instant.now()
+        val delay = sameDayRetryDelay(now, schedule.retryHours, nextDaily(now, LocalTime.parse(schedule.time), zone)) ?: return
+        val request = OneTimeWorkRequestBuilder<BacklogWorker>().setInputData(workDataOf("accountId" to account.id))
+            .setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(if (schedule.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).setRequiresCharging(schedule.charging).build())
+            .addTag("schedule:${account.id}").build()
+        work.enqueueUniqueWork("backlog:${account.id}", ExistingWorkPolicy.REPLACE, request)
     }
     override suspend fun cancelRun(runId: RunId) {
         val diagnostic = AppLog.begin(LogEvent.SCHEDULE_CANCEL_RUN)

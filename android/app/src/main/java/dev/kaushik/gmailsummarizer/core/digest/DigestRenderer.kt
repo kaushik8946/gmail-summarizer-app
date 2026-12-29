@@ -109,7 +109,7 @@ object DigestRenderer {
             val attention = attention(issues, source)
             val actions = actionItems(summary, source)
             val zone = ZoneId.of(snapshot.zone)
-            val started = Instant.ofEpochMilli(snapshot.started).atZone(zone)
+            val started = Instant.ofEpochMilli(snapshot.windowEnd).atZone(zone)
             val date = started.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
             val longDate = started.format(DateTimeFormatter.ofPattern("EEEE d MMM yyyy · HH:mm zzz", Locale.ENGLISH))
             val window = "last ${snapshot.processing.hours} ${plural(snapshot.processing.hours, "hour", "hours")}"

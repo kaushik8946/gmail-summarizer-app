@@ -241,8 +241,28 @@ fun friendlyStamp(time: Long): String {
             MiniStat(Icons.Outlined.Schedule, "Schedule", scheduleShort(account), Modifier.weight(1f))
         }
         if (latest != null) LatestRun(vm, latest) { nav.navigate("run/${latest.id}") }
+        val owed = state.backlog.filter { it.accountId == account.id }.sortedBy { it.date }
+        if (owed.isNotEmpty()) Backlog(vm, account, owed, running = state.runs.any { it.accountId == account.id && Stage.valueOf(it.stage) !in terminalStages })
         TextButton(onClick = { nav.navigate("account/${account.id}") }, contentPadding = PaddingValues(horizontal = 4.dp)) {
             Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Account settings")
+        }
+    }
+}
+
+/** Days that failed or were missed. They are tried again by the retry settings, or here on demand. */
+@Composable private fun Backlog(vm: AppViewModel, account: Account, owed: List<BacklogItem>, running: Boolean) {
+    Surface(shape = MaterialTheme.shapes.medium, color = toneContainer(Tone.Warning), contentColor = toneContent(Tone.Warning)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${owed.size} missed ${if (owed.size == 1) "day" else "days"} waiting", style = MaterialTheme.typography.titleSmall)
+            Text(owed.joinToString(", ") { it.date }, style = MaterialTheme.typography.bodySmall)
+            val retry = when {
+                account.schedule.retrySameDay && account.schedule.retryNextDay -> "Retried every ${account.schedule.retryHours} h and after the next run."
+                account.schedule.retrySameDay -> "Retried every ${account.schedule.retryHours} h until the next run."
+                account.schedule.retryNextDay -> "Retried after the next scheduled run."
+                else -> "Automatic retry is off. Run them yourself."
+            }
+            Text(retry, style = MaterialTheme.typography.bodySmall)
+            TextButton(enabled = !running, onClick = { vm.runBacklog(account.id) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(if (running) "A run is in progress" else "Run backlog now · may use LLM tokens") }
         }
     }
 }

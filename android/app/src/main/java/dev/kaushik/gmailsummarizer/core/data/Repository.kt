@@ -19,6 +19,9 @@ import javax.inject.Singleton
     val profiles = dao.observeRecords("llm").map { rows -> rows.map { decode<LlmProfile>(it) } }
     val passwords = dao.observeRecords("password").map { rows -> rows.map { decode<PasswordProfile>(it) } }
     suspend fun accounts() = dao.records("account").map { decode<Account>(it) }
+    suspend fun backlog(account: String? = null): List<BacklogItem> = dao.records("backlog").map { decode<BacklogItem>(it) }.filter { account == null || it.accountId == account }
+    suspend fun putBacklog(item: BacklogItem) = put(backlogId(item.accountId, item.date), "backlog", item)
+    suspend fun clearBacklog(account: String, date: String) = dao.deleteRecord(backlogId(account, date))
     suspend fun defaults(): Processing = get<Processing>("defaults") ?: Processing()
     suspend fun secret(ref: String) = get<String>(ref) ?: throw AppFailure("KEY_UNAVAILABLE", "Saved credentials are unavailable. Re-enter them in Settings.")
     suspend fun saveAccount(account: Account, password: String?) = db.withTransaction {
@@ -109,7 +112,7 @@ import javax.inject.Singleton
                 dao.outbox(row.id)?.let { dao.releaseReservations(it.id) }
                 dao.deleteOutbox(row.id); dao.deleteSpool(row.id); dao.deleteBatches(row.id); dao.deleteRun(row.id)
             }
-            dao.clearProcessed(id); dao.deleteSlots(id); dao.deleteRecord(account.credentialRef); dao.deleteRecord(id)
+            dao.clearProcessed(id); dao.deleteSlots(id); dao.records("backlog").filter { it.id.startsWith("backlog:$id:") }.forEach { dao.deleteRecord(it.id) }; dao.deleteRecord(account.credentialRef); dao.deleteRecord(id)
         } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
         finally { diagnostic.close() }
     }

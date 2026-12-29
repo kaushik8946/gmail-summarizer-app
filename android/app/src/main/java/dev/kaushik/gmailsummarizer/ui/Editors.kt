@@ -31,9 +31,13 @@ import java.time.ZoneId
     val busy by vm.busy.collectAsStateWithLifecycle()
     val dirty = draft != original || password.isNotEmpty()
     val context = androidx.compose.ui.platform.LocalContext.current
+    var alertsOn by remember { mutableStateOf(dev.kaushik.gmailsummarizer.background.Alerts.enabled(context)) }
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { alertsOn = dev.kaushik.gmailsummarizer.background.Alerts.enabled(context) }
+    fun askNotifications() { if (android.os.Build.VERSION.SDK_INT >= 33 && !alertsOn) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
     FormPage(if (original == null) "Add Gmail account" else "Account settings", nav, dirty, {
         vm.action {
             require(runCatching { LocalTime.parse(draft.schedule.time) }.isSuccess) { "Use a daily time in HH:mm format." }
+            require(!draft.schedule.retrySameDay || draft.schedule.retryHours in 1..23) { "Hours between retries must be 1 to 23." }
             require(draft.schedule.zone.isBlank() || runCatching { ZoneId.of(draft.schedule.zone) }.isSuccess) { "Use a valid IANA time zone, for example Asia/Kolkata." }
             vm.saveAccount(draft.copy(recipient = draft.recipient.ifBlank { draft.email }, schedule = if (draft.schedule != original?.schedule) draft.schedule.copy(version = newId()) else draft.schedule), password.takeIf(String::isNotBlank)) { nav.popBackStack() }
         }
@@ -76,6 +80,14 @@ import java.time.ZoneId
                 }
                 Toggle("Unmetered network only", draft.schedule.wifiOnly, "Usually Wi-Fi") { draft = draft.copy(schedule = draft.schedule.copy(wifiOnly = it)) }
                 Toggle("Only while charging", draft.schedule.charging) { draft = draft.copy(schedule = draft.schedule.copy(charging = it)) }
+                HorizontalDivider()
+                Text("When a day fails", style = MaterialTheme.typography.titleSmall)
+                Hint("A failed day is always saved so it is not lost. These settings choose when it is tried again. With both off, tap Run backlog now on Home.")
+                Toggle("Retry on the same day", draft.schedule.retrySameDay, "Tries again every few hours until the next scheduled run.") { draft = draft.copy(schedule = draft.schedule.copy(retrySameDay = it)); if (it) askNotifications() }
+                Field("Hours between retries (1–23)", draft.schedule.retryHours.takeIf { it > 0 }?.toString() ?: "", { text -> if (text.all(Char::isDigit) && text.length <= 2) draft = draft.copy(schedule = draft.schedule.copy(retryHours = text.toIntOrNull() ?: 0)) },
+                    numeric = true, enabled = draft.schedule.retrySameDay, error = if (draft.schedule.retrySameDay && draft.schedule.retryHours !in 1..23) "Enter 1 to 23." else null)
+                Toggle("Retry on the next day", draft.schedule.retryNextDay, "After the next scheduled run, also run the days that failed, one email per day.") { draft = draft.copy(schedule = draft.schedule.copy(retryNextDay = it)); if (it) askNotifications() }
+                if (!alertsOn) Hint("Phone alerts are off, so failures will not notify you. Allow notifications for Gmail Summarizer in Android settings.")
             }
             Hint("Android may delay work, and a force-stopped app may need reopening. A 48-hour lookback helps catch up after delays. Pausing the schedule doesn't cancel a running manual job.")
         }

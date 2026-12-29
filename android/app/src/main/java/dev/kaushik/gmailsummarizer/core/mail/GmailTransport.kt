@@ -313,6 +313,30 @@ class GmailTransport @Inject constructor(private val repo: Repository, private v
         } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
         finally { diagnostic.close() }
     }
+    override suspend fun sendNotice(account: Account, subject: String, text: String): Boolean = withContext(Dispatchers.IO) {
+        val diagnostic = AppLog.begin(LogEvent.NOTICE_EMAIL)
+        try {
+            val session = session()
+            val transport = session.getTransport("smtp")
+            try {
+                val message = MimeMessage(session).apply {
+                    setFrom(InternetAddress(account.email))
+                    setRecipient(Message.RecipientType.TO, InternetAddress(account.email))
+                    setSubject(subject, "UTF-8")
+                    sentDate = Date()
+                    setHeader("X-Gmail-Summarizer", "notice")
+                    setText(text, "UTF-8")
+                    saveChanges()
+                }
+                transport.connect("smtp.gmail.com", 587, account.email, repo.secret(account.credentialRef))
+                transport.sendMessage(message, message.allRecipients)
+                true
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (_: Exception) { false }
+            finally { runCatching { transport.close() } }
+        } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
+        finally { diagnostic.close() }
+    }
     override suspend fun findSent(account: Account, mimeId: String): Boolean = read(account) { store ->
         val diagnostic = AppLog.begin(LogEvent.MAIL_FIND_SENT)
         try {

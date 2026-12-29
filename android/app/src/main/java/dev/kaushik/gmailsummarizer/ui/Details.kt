@@ -145,7 +145,7 @@ import dev.kaushik.gmailsummarizer.core.model.*
         KeyValue("From", saved.snapshot.account.email)
         KeyValue("To", saved.snapshot.account.recipient)
         KeyValue("Window", "Last ${saved.snapshot.processing.hours} hours")
-        KeyValue("Cutoff", stamp(saved.snapshot.started))
+        KeyValue("Cutoff", stamp(saved.snapshot.windowEnd))
         KeyValue("Model", saved.snapshot.llm.model)
         KeyValue("Tokens", "${"%,d".format(saved.summary.inputTokens)} in · ${"%,d".format(saved.summary.outputTokens)} out")
         KeyValue("Prompt", saved.promptHash.take(12))

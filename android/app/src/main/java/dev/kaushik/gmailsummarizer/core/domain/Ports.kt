@@ -13,6 +13,8 @@ interface MailSource {
 interface DigestDelivery {
     suspend fun testSend(accountId: AccountId): ConnectionCheck
     suspend fun send(account: Account, digest: DigestPayload): DeliveryOutcome
+    /** Short plain-text notice to the account's recipient. Never contains mail content. True when Gmail accepted it. */
+    suspend fun sendNotice(account: Account, subject: String, text: String): Boolean
 }
 sealed interface DeliveryOutcome {
     data object Accepted : DeliveryOutcome
