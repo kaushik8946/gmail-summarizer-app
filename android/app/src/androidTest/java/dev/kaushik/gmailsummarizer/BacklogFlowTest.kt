@@ -244,4 +244,24 @@ import java.time.ZoneId
         scheduler.saveGapDays(fresh)
         assertTrue(repo.backlog("other").isEmpty())
     }
+
+    @Test fun aSkippedTabFilterStillDeliversWithANoticeAndTabsStayPerAccount() = runBlocking {
+        // Account A chooses Primary only; B keeps every tab. The fake reports that Gmail's tab search was unavailable for A.
+        val a = account.copy(tabs = setOf(GmailTab.Primary))
+        val b = Account(email = "other@example.com", llmId = "llm", schedule = account.schedule)
+        repo.put(a.id, "account", a); repo.put(b.id, "account", b); repo.put("llm", "llm", LlmProfile(id = "llm"))
+        val skipping = object : MailSource by mail { override fun tabFilterSkipped(accountId: String) = accountId == a.id }
+        val run = RunCoordinator(repo, skipping, delivery, llm)
+        val id = scheduler.enqueueRun(RunRequest(a.id, preview = true)).value
+        var more = true
+        while (more) more = run.step(id)
+        val digest = repo.digest(repo.dao.outbox(id)!!)
+        assertTrue("delivered anyway", digest.source.isNotEmpty())
+        assertTrue(digest.html.contains("Gmail tab filter not applied"))
+        assertTrue(digest.text.contains("Gmail tab filter not applied"))
+        // Saving A's tabs never touched B's.
+        assertEquals(setOf(GmailTab.Primary), repo.get<Account>(a.id)!!.tabs)
+        assertEquals(GmailTab.entries.toSet(), repo.get<Account>(b.id)!!.tabs)
+        assertEquals(setOf(GmailTab.Primary), repo.snapshot(repo.dao.run(id)!!).account.tabs)
+    }
 }

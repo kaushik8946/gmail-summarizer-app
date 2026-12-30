@@ -5,6 +5,8 @@ import dev.kaushik.gmailsummarizer.core.model.*
 interface MailSource {
     suspend fun testRead(accountId: AccountId): ConnectionCheck
     suspend fun listCandidates(account: Account, since: Long, until: Long): List<MailHeader>
+    /** True when the last [listCandidates] for this account could not apply its Gmail tab filter and returned all mail. */
+    fun tabFilterSkipped(accountId: String): Boolean = false
     suspend fun readMessage(account: Account, header: MailHeader, id: Int, settings: Processing, passwords: PasswordProfile?, budget: ExtractionBudget): ParsedMail
     suspend fun readMessages(account: Account, items: List<Pair<Int, MailHeader>>, settings: Processing, passwords: PasswordProfile?, budget: () -> ExtractionBudget): List<Result<ParsedMail>>
     suspend fun listMailboxes(accountId: AccountId): List<String>

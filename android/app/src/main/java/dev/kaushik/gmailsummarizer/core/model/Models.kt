@@ -35,11 +35,18 @@ fun defaultCategories() = listOf(
         require(listOf("{categories}", "{window}", "{emails}").all { it in userPrompt }) { "User prompt needs {categories}, {window}, and {emails}." }
     }
 }
+/** Gmail's inbox tabs. [term] is the X-GM-RAW search term; a mail can be in more than one tab (e.g. Primary and Updates). */
+@Serializable enum class GmailTab(val label: String, val term: String) {
+    Primary("Primary", "category:primary"), Social("Social", "category:social"), Promotions("Promotions", "category:promotions"),
+    Updates("Updates", "category:updates"), Forums("Forums", "category:forums")
+}
 @Serializable data class Account(
     val id: String = newId(), val email: String, val name: String = "", val credentialRef: String = newId(),
     val enabled: Boolean = true, val recipient: String = email, val mailbox: String = "INBOX",
     val llmId: String = "", val passwordProfileId: String? = null, val overrides: Processing? = null,
-    val schedule: Schedule = Schedule(), val authPaused: Boolean = false
+    val schedule: Schedule = Schedule(), val authPaused: Boolean = false,
+    /** Which inbox tabs this account reads. All five (the default) means no tab filter. Only applies to the INBOX mailbox. */
+    val tabs: Set<GmailTab> = GmailTab.entries.toSet()
 )
 @Serializable data class LlmProfile(
     val id: String = newId(), val label: String = "My LLM", val baseUrl: String = "https://api.anthropic.com",
@@ -73,10 +80,10 @@ fun backlogId(account: String, date: String) = "backlog:$account:$date"
 
 @Serializable data class Issue(val code: String, val detail: String, val sourceId: Int? = null)
 @Serializable data class MailReference(val accountId: String, val mailbox: String, val uidValidity: Long, val uid: Long, val providerId: String, val rfcId: String? = null)
-@Serializable data class MailHeader(val reference: MailReference, val sender: String, val subject: String, val date: Long, val ownDigest: Boolean, val invalidDate: Boolean = false, val senderName: String = "")
+@Serializable data class MailHeader(val reference: MailReference, val sender: String, val subject: String, val date: Long, val ownDigest: Boolean, val invalidDate: Boolean = false, val senderName: String = "", val tabs: List<GmailTab> = emptyList())
 @Serializable data class AttachmentText(val filename: String, val text: String = "", val status: ExtractionStatus, val truncated: Boolean = false)
 @Serializable enum class ExtractionStatus { Ok, TooLarge, BudgetExceeded, TimedOut, ProtectedNoCandidates, PasswordNotFound, UnsupportedEncryption, Corrupt, Empty, UnsupportedType }
-@Serializable data class ParsedMail(val id: Int, val reference: MailReference, val sender: String, val subject: String, val date: Long, val body: String, val attachments: List<AttachmentText> = emptyList(), val issues: List<Issue> = emptyList(), val senderName: String = "")
+@Serializable data class ParsedMail(val id: Int, val reference: MailReference, val sender: String, val subject: String, val date: Long, val body: String, val attachments: List<AttachmentText> = emptyList(), val issues: List<Issue> = emptyList(), val senderName: String = "", val tabs: List<GmailTab> = emptyList())
 @Serializable data class SummaryEntry(val id: Int, val category: String, val summary: String, val key_points: List<String> = emptyList(), val amounts: List<String> = emptyList(), val deadlines: List<String> = emptyList(), val action_required: Boolean = false)
 @Serializable data class SummaryResponse(val overview: String, val highlights: List<String>, val emails: List<SummaryEntry>, val issues: List<Issue> = emptyList(), val inputTokens: Int = 0, val outputTokens: Int = 0)
 @Serializable data class OverviewAndHighlights(val overview: String, val highlights: List<String>)

@@ -49,6 +49,27 @@ private object HeaderCache {
 }
 
 class GmailTransport @Inject constructor(private val repo: Repository, private val extractor: LocalExtractor) : MailSource, DigestDelivery {
+    private val tabFilterSkipped = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    override fun tabFilterSkipped(accountId: String): Boolean = tabFilterSkipped[accountId] == true
+    /** UIDs in the folder that match a Gmail search [term] (X-GM-RAW), or null when the search cannot be run. */
+    private fun searchUids(folder: IMAPFolder, term: String): Set<Long>? = try {
+        val found = mutableSetOf<Long>()
+        var supported = false
+        folder.doCommand { protocol ->
+            if (protocol.hasCapability("X-GM-EXT-1")) {
+                supported = true
+                val responses = protocol.command("UID SEARCH X-GM-RAW \"$term\"", null)
+                for (response in responses) {
+                    val text = response.toString()
+                    if (text.startsWith("* SEARCH")) found += text.removePrefix("* SEARCH").trim().split(' ').mapNotNull { it.toLongOrNull() }
+                }
+                protocol.notifyResponseHandlers(responses)
+                protocol.handleResult(responses.last())
+            }
+            null
+        }
+        if (supported) found else null
+    } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     private fun session(): Session = Session.getInstance(Properties().apply {
         setProperty("mail.imaps.host", "imap.gmail.com")
         setProperty("mail.imaps.port", "993")
@@ -115,7 +136,25 @@ class GmailTransport @Inject constructor(private val repo: Repository, private v
                 folder.open(Folder.READ_ONLY)
                 // The date search stays live on every run, so deleted or moved mail never lingers. Only the
                 // expensive per-message envelope and X-GM-MSGID fetches are skipped for UIDs seen before.
-                val candidates = folder.search(ReceivedDateTerm(ComparisonTerm.GE, Date(since - 86_400_000)))
+                var candidates = folder.search(ReceivedDateTerm(ComparisonTerm.GE, Date(since - 86_400_000)))
+                // Gmail inbox tabs (INBOX only). Each mail's tabs are kept for the model; with a partial tab choice only the
+                // chosen tabs plus mail in no tab are kept. If any search fails, all mail is kept and the run says so.
+                var tabsOf: Map<Long, List<GmailTab>> = emptyMap()
+                tabFilterSkipped[account.id] = false
+                if (account.mailbox.equals("INBOX", ignoreCase = true)) {
+                    val day = java.time.Instant.ofEpochMilli(since - 86_400_000).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString().replace('-', '/')
+                    val perTab = GmailTab.entries.associateWith { tab -> searchUids(folder, "after:$day ${tab.term}") }
+                    val filtering = tabFilterApplies(account.mailbox, account.tabs)
+                    val chosen = if (filtering) searchUids(folder, tabSearchTerm(account.tabs, day)) else null
+                    if (perTab.values.any { it == null } || (filtering && chosen == null)) tabFilterSkipped[account.id] = filtering
+                    else {
+                        tabsOf = tabsByUid(perTab.mapValues { it.value!! })
+                        if (chosen != null) {
+                            folder.fetch(candidates, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID) })
+                            candidates = candidates.filter { message -> folder.getUID(message) in chosen }.toTypedArray()
+                        }
+                    }
+                }
                 if (candidates.size > 10000) throw AppFailure("MAIL_CANDIDATE_BUDGET", "Over 10,000 candidates. Reduce lookback or choose a narrower mailbox.")
                 folder.fetch(candidates, FetchProfile().apply { add(UIDFolder.FetchProfileItem.UID) })
                 val uidValidity = folder.uidValidity
@@ -164,7 +203,7 @@ class GmailTransport @Inject constructor(private val repo: Repository, private v
                     val known = learned[uid] ?: cached[uid] ?: return@mapNotNull null
                     val date = known.date ?: until
                     if (date < since || date > until) return@mapNotNull null
-                    MailHeader(MailReference(account.id, account.mailbox, uidValidity, uid, known.providerId, known.rfcId), known.sender, known.subject, date, known.ownDigest, known.invalidDate, known.senderName)
+                    MailHeader(MailReference(account.id, account.mailbox, uidValidity, uid, known.providerId, known.rfcId), known.sender, known.subject, date, known.ownDigest, known.invalidDate, known.senderName, tabsOf[uid].orEmpty())
                 }
             } finally { if (folder.isOpen) folder.close(false) }
         } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
@@ -259,7 +298,7 @@ class GmailTransport @Inject constructor(private val repo: Repository, private v
                 val body = rawBody.cappedCodePoints(settings.bodyChars)
                 if (body != rawBody) issues += Issue("BODY_TRUNCATED", "Email body content cap applied.", id)
                 if (header.invalidDate) issues += Issue("INVALID_DATE", "Missing or invalid Date header; server INTERNALDATE used, or run start if unavailable.", id)
-                ParsedMail(id, header.reference, header.sender, header.subject, header.date, body, attachments, issues, header.senderName)
+                ParsedMail(id, header.reference, header.sender, header.subject, header.date, body, attachments, issues, header.senderName, header.tabs)
             } finally { if (shared == null && folder.isOpen) folder.close(false) }
         } catch (failure: Throwable) { diagnostic.failed(failure); throw failure }
         finally { diagnostic.close() }

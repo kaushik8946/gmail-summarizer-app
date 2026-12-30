@@ -3,7 +3,7 @@ package dev.kaushik.gmailsummarizer.core.digest
 import dev.kaushik.gmailsummarizer.core.model.*
 
 /** Content-cap trimming is expected behaviour, not a problem; it is summarised in one line instead of one item per email. */
-val NOTICE_CODES = setOf("BODY_TRUNCATED", "ATTACHMENT_TRUNCATED", "EMAIL_CAP")
+val NOTICE_CODES = setOf("BODY_TRUNCATED", "ATTACHMENT_TRUNCATED", "EMAIL_CAP", "TAB_FILTER_SKIPPED")
 private val SUMMARY_GAP_CODES = setOf("MISSING_ENTRY", "INVALID_ENTRY")
 
 fun attachmentIssueText(filename: String, status: ExtractionStatus): String {
@@ -31,10 +31,11 @@ fun attention(issues: List<Issue>, source: List<ParsedMail>): Attention {
     val subjects = source.associate { it.id to it.subject.ifBlank { "(no subject)" }.take(80) }
     fun label(issue: Issue) = issue.sourceId?.let { subjects[it] }?.let { "\"$it\": " }.orEmpty()
     val (notices, problems) = issues.partition { it.code in NOTICE_CODES }
-    val trimmed = notices.filter { it.code != "EMAIL_CAP" }.mapNotNull { it.sourceId }.distinct().size
+    val trimmed = notices.filter { it.code != "EMAIL_CAP" && it.code != "TAB_FILTER_SKIPPED" }.mapNotNull { it.sourceId }.distinct().size
     val notice = listOfNotNull(
         if (trimmed > 0) "Content caps trimmed $trimmed email${if (trimmed == 1) "" else "s"}; summaries cover the kept text. Raise the caps in Settings for fuller summaries." else null,
         notices.firstOrNull { it.code == "EMAIL_CAP" }?.detail,
+        notices.firstOrNull { it.code == "TAB_FILTER_SKIPPED" }?.detail,
     ).joinToString(" ").ifBlank { null }
     return Attention(problems.map { label(it) + it.detail }.distinct(), notice, problems.any { it.code in SUMMARY_GAP_CODES },
         needsPasswordProfile = problems.any { it.code == "ATTACHMENT_${ExtractionStatus.ProtectedNoCandidates}" },

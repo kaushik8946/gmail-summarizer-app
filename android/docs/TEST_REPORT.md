@@ -138,3 +138,15 @@ Checked on the Medium_Phone emulator with synthetic mail and LLM fakes, an in-me
 - **UI:** the retry settings, the disabled hours field, the 1–23 validation, the notification permission prompt and the notification tap (cold, warm and unknown account) were exercised on the emulator. The real database was unchanged afterwards (51 processed rows).
 
 Not exercised: a real scheduled failure on a phone, WorkManager's timer for the same-day retry, and any run on the Samsung A55.
+
+## Gmail tabs per account — 30 December 2026
+
+Each account chooses which Gmail inbox tabs it reads (Primary, Social, Promotions, Updates, Forums), in Account settings under "Mail & summaries". All five are on by default, so existing accounts read everything as before. Mail Gmail has not put in any tab is always included, and the filter only applies to INBOX. Each email's tab is passed to the LLM as a one-line hint ("Gmail tab: Promotions"). If Gmail's tab search is unavailable, the run includes all mail and the digest says the filter was not applied.
+
+Gmail facts, checked read-only on the real account on Medium_Phone (counts only, nothing logged about content):
+- Gmail supports `X-GM-RAW` with `category:primary`, `social`, `promotions`, `updates` and `forums`. In the last 7 days: 207 mails; Primary 149, Social 7, Promotions 51, Updates 90, Forums 0; none in no tab.
+- A mail can be in two tabs: 90 mails were in both Primary and Updates. Both tabs are kept and shown to the model.
+- `X-GM-LABELS` does not report tabs over IMAP (no `CATEGORY_*` names), so each mail's tabs come from one search per tab.
+- With the final code, a 48-hour window gave: all tabs 70 mails; Primary and Updates 51 (Promotions excluded, nothing in a chosen tab dropped); Promotions only 18. Choosing tabs for another mailbox applies no filter. The stored account was not changed.
+
+Tests: 6 JVM cases in `TabSearchTest` (defaults and old records, query building, two-tab mails, the model hint, the notice) and 1 device case (a skipped filter still delivers with the notice, and one account's tabs never change another's). The full suite passed: build, unit tests, debug and release lint, and 18 device tests. The real database was unchanged afterwards (51 processed rows).

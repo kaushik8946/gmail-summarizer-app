@@ -37,6 +37,7 @@ import java.time.ZoneId
     FormPage(if (original == null) "Add Gmail account" else "Account settings", nav, dirty, {
         vm.action {
             require(runCatching { LocalTime.parse(draft.schedule.time) }.isSuccess) { "Use a daily time in HH:mm format." }
+            require(draft.tabs.isNotEmpty()) { "Choose at least one Gmail tab." }
             require(!draft.schedule.retrySameDay || draft.schedule.retryHours in 1..23) { "Hours between retries must be 1 to 23." }
             require(draft.schedule.zone.isBlank() || runCatching { ZoneId.of(draft.schedule.zone) }.isSuccess) { "Use a valid IANA time zone, for example Asia/Kolkata." }
             val schedule = if (draft.schedule != original?.schedule) draft.schedule.copy(version = newId(), since = if (draft.schedule.enabled && original?.schedule?.enabled != true) System.currentTimeMillis() else draft.schedule.since) else draft.schedule
@@ -67,6 +68,12 @@ import java.time.ZoneId
                 TextButton(onClick = { vm.listMailboxes(original.id) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("List mailboxes from Gmail") }
                 if (mailboxes.isNotEmpty()) Choice("Available mailboxes", draft.mailbox, mailboxes.map { it to it }) { draft = draft.copy(mailbox = it) }
             }
+            Text("Gmail tabs to include", style = MaterialTheme.typography.titleSmall)
+            Hint("Only applies to the INBOX mailbox. Mail Gmail has not sorted into a tab is always included.")
+            GmailTab.entries.forEach { tab ->
+                Toggle(tab.label, tab in draft.tabs) { on -> draft = draft.copy(tabs = if (on) draft.tabs + tab else draft.tabs - tab) }
+            }
+            if (draft.tabs.isEmpty()) Text("Choose at least one tab.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             Choice("LLM profile", draft.llmId, listOf("" to "Choose a profile") + state.profiles.map { it.id to "${it.label} · ${it.model}" }) { draft = draft.copy(llmId = it) }
             if (state.profiles.isEmpty()) Hint("Save this account, then add an LLM profile in Settings and pick it here.")
             Choice("Attachment password profile", draft.passwordProfileId ?: "none", listOf("none" to "None") + state.passwords.map { it.id to it.label }) { draft = draft.copy(passwordProfileId = it.takeUnless { v -> v == "none" }) }

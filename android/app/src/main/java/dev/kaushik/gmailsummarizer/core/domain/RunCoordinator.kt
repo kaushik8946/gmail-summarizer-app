@@ -116,6 +116,10 @@ class RunCoordinator @Inject constructor(private val repo: Repository, private v
                         if (dao.run(id)?.cancelled != false) throw AppFailure("RUN_CANCELLED", "Run cancelled before submission.")
                         dao.putSpool(SpoolRow(id, System.currentTimeMillis(), repo.vault.encrypt("spool:$id", codec.encodeToString(parsed))))
                     }
+                    if (mail.tabFilterSkipped(account.id)) {
+                        val first = parsed.first()
+                        parsed[0] = first.copy(issues = first.issues + Issue("TAB_FILTER_SKIPPED", "Gmail tab filter not applied on this run: Gmail's tab search was unavailable, so all inbox mail was included."))
+                    }
                     if (eligible.size == minOf(snapshot.processing.maxEmails ?: 1000, 1000)) {
                         val first = parsed.first()
                         parsed[0] = first.copy(issues = first.issues + Issue("EMAIL_CAP", "Email limit reached; older eligible mail may remain. Use a wider catch-up run."))

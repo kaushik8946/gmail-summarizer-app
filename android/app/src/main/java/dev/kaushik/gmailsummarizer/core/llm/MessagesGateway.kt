@@ -180,7 +180,9 @@ class SseCollector {
 }
 fun summaryUserPrompt(snapshot: RunSnapshot, emails: List<ParsedMail>): String {
     val sources = emails.joinToString("\n\n") { mail -> buildString {
-        append("ID: ${mail.id}\nSender: ${mail.sender}\nSubject: ${mail.subject}\nUTC date: ${java.time.Instant.ofEpochMilli(mail.date)}\nBody:\n${mail.body}\n")
+        append("ID: ${mail.id}\nSender: ${mail.sender}\nSubject: ${mail.subject}\nUTC date: ${java.time.Instant.ofEpochMilli(mail.date)}\n")
+        if (mail.tabs.isNotEmpty()) append("Gmail tab: ${dev.kaushik.gmailsummarizer.core.mail.tabHint(mail.tabs)}\n")
+        append("Body:\n${mail.body}\n")
         mail.attachments.forEach { append("Attachment: ${it.filename} [${it.status}${if (it.truncated) ", truncated" else ""}]\n${it.text}\n") }
     } }
     val substitutions = mapOf("categories" to snapshot.processing.categories.joinToString("\n") { "${it.name}: ${it.description}" }, "window" to "last ${snapshot.processing.hours} hours, fixed cutoff ${java.time.Instant.ofEpochMilli(snapshot.windowEnd)} (local time ${java.time.Instant.ofEpochMilli(snapshot.windowEnd).atZone(java.time.ZoneId.of(snapshot.zone)).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", java.util.Locale.ENGLISH))} ${snapshot.zone}; use this local date for \"today\")", "emails" to sources)
