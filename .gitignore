@@ -21,3 +21,7 @@ local.properties
 .env
 .env.*
 !.env.example
+
+# Local tooling and personal exports (not project source)
+/.claude/
+/Gmail - Gmail Digest - *.pdf
