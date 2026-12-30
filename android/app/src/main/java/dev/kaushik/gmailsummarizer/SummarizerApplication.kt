@@ -25,6 +25,7 @@ import javax.inject.Inject
     val alerts: AlertSink by lazy {
         object : AlertSink {
             override fun notify(account: Account, item: BacklogItem, kind: FailureKind) = Alerts.notify(this@SummarizerApplication, backlogId(item.accountId, item.date), alertTitle(kind), alertBody(account.email, item.date, item.reason))
+            override fun stuck(account: Account, item: BacklogItem) = Alerts.notify(this@SummarizerApplication, backlogId(item.accountId, item.date) + ":stuck", "Digest day needs you", stuckBody(account.email, item.date))
             override suspend fun email(account: Account, item: BacklogItem): Boolean = delivery.sendNotice(account, noticeSubject(item.date), noticeBody(account.email, item))
         }
     }

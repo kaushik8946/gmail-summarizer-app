@@ -115,4 +115,9 @@ class BacklogTest {
         assertTrue(notice.contains("LLM_AUTH") && notice.contains("Run backlog now") && notice.contains("Gmail connection worked"))
         assertTrue(noticeSubject(owed.date).contains("2026-12-27"))
     }
+
+    @Test fun aDayStopsAutomaticRetryAfterFiveFailuresOnly() {
+        assertFalse(item("2026-12-27").copy(failures = MAX_BACKLOG_ATTEMPTS - 1).stuck())
+        assertTrue(item("2026-12-27").copy(failures = MAX_BACKLOG_ATTEMPTS).stuck())
+    }
 }

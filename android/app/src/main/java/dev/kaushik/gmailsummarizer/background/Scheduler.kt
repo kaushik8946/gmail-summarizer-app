@@ -150,6 +150,9 @@ const val STALL_AFTER_MS = 15 * 60_000L
                 if (kind == FailureKind.Llm) runCatching { alerts.email(account, item) }.onFailure { AppLog.failure(LogEvent.NOTICE_EMAIL, it) }
             }
         }
+        repo.backlog(row.accountId).firstOrNull { it.runId == runId && it.failures == MAX_BACKLOG_ATTEMPTS }?.let { stuck ->
+            repo.get<Account>(stuck.accountId)?.let { account -> runCatching { alerts.stuck(account, stuck) }.onFailure { AppLog.failure(LogEvent.ALERT_SENT, it) } }
+        }
         if (repo.backlog(row.accountId).any { it.pending }) drainBacklog(row.accountId)
     }
     /** The run, its snapshot and the day it belongs to, for a scheduled or backlog run only. Manual runs and previews give null. */
@@ -173,13 +176,18 @@ const val STALL_AFTER_MS = 15 * 60_000L
         val rest = owed.filter { it.date != date }
         if (rest.isEmpty()) { work.cancelUniqueWork("backlog:${row.accountId}"); return }
         val account = repo.get<Account>(row.accountId) ?: return
-        if (startsNextDayCycle(account.schedule, wasOwed)) rest.forEach { repo.putBacklog(it.copy(pending = true)) }
+        if (startsNextDayCycle(account.schedule, wasOwed)) rest.filterNot { it.stuck() }.forEach { repo.putBacklog(it.copy(pending = true)) }
         if (rest.any { it.pending } || startsNextDayCycle(account.schedule, wasOwed)) drainBacklog(row.accountId)
     }
     /** "Run backlog now" and a same-day retry both start a cycle: every owed day becomes pending, oldest first. */
-    suspend fun startCycle(accountId: String): RunId? {
-        repo.backlog(accountId).forEach { repo.putBacklog(it.copy(pending = true)) }
+    suspend fun startCycle(accountId: String, includeStuck: Boolean = false): RunId? {
+        repo.backlog(accountId).filter { includeStuck || !it.stuck() }.forEach { repo.putBacklog(it.copy(pending = true)) }
         return drainBacklog(accountId)
+    }
+    /** The user gives up on a day: it leaves the backlog. Its mail is not marked delivered, so nothing is hidden. */
+    suspend fun skipDay(accountId: String, date: String) {
+        repo.clearBacklog(accountId, date)
+        if (repo.backlog(accountId).isEmpty()) work.cancelUniqueWork("backlog:$accountId")
     }
     /**
      * Starts the oldest pending day, one at a time, so three missed days produce three separate digests. A failed run

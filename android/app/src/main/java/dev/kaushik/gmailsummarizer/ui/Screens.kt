@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.*
 import dev.kaushik.gmailsummarizer.background.nextDaily
+import dev.kaushik.gmailsummarizer.background.stuck
 import dev.kaushik.gmailsummarizer.core.data.RunRow
 import dev.kaushik.gmailsummarizer.core.llm.*
 import dev.kaushik.gmailsummarizer.core.model.*
@@ -251,10 +252,19 @@ fun friendlyStamp(time: Long): String {
 
 /** Days that failed or were missed. They are tried again by the retry settings, or here on demand. */
 @Composable private fun Backlog(vm: AppViewModel, account: Account, owed: List<BacklogItem>, running: Boolean) {
+    var skip by remember { mutableStateOf<BacklogItem?>(null) }
     Surface(shape = MaterialTheme.shapes.medium, color = toneContainer(Tone.Warning), contentColor = toneContent(Tone.Warning)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("${owed.size} missed ${if (owed.size == 1) "day" else "days"} waiting", style = MaterialTheme.typography.titleSmall)
-            Text(owed.joinToString(", ") { it.date }, style = MaterialTheme.typography.bodySmall)
+            owed.forEach { item ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.date + if (item.stuck()) " · stopped after ${item.failures} tries" else "", style = MaterialTheme.typography.bodyMedium)
+                        Text(item.reason, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(onClick = { skip = item }) { Text("Skip") }
+                }
+            }
             val retry = when {
                 account.schedule.retrySameDay && account.schedule.retryNextDay -> "Retried every ${account.schedule.retryHours} h and after the next run."
                 account.schedule.retrySameDay -> "Retried every ${account.schedule.retryHours} h until the next run."
@@ -265,6 +275,7 @@ fun friendlyStamp(time: Long): String {
             TextButton(enabled = !running, onClick = { vm.runBacklog(account.id) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(if (running) "A run is in progress" else "Run backlog now · may use LLM tokens") }
         }
     }
+    skip?.let { item -> Confirm("Skip ${item.date}?", "It leaves the backlog and will not be retried. Its mail is not marked delivered, so a later digest can still include it if it falls in that digest's window.", "Skip", { skip = null }) { skip = null; vm.skipBacklogDay(account.id, item.date) } }
 }
 
 @Composable private fun MiniStat(icon: ImageVector, label: String, value: String, modifier: Modifier = Modifier) {

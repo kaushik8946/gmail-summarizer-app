@@ -57,6 +57,10 @@ fun sameDayRetryDelay(now: Instant, hours: Int, nextDaily: Instant): Duration? {
 /** Today's own run going fine starts a cycle over every owed day when "Retry on the next day" is on. */
 fun startsNextDayCycle(schedule: Schedule, wasOwedDay: Boolean): Boolean = schedule.retryNextDay && !wasOwedDay
 
+/** A day that has failed this many times stops being retried automatically; the user retries or skips it. */
+const val MAX_BACKLOG_ATTEMPTS = 5
+fun BacklogItem.stuck(): Boolean = failures >= MAX_BACKLOG_ATTEMPTS
+
 /** Pending days in the order they run: oldest first. */
 fun pendingInOrder(owed: List<BacklogItem>): List<BacklogItem> = owed.filter { it.pending }.sortedBy { it.date }
 
@@ -77,6 +81,7 @@ fun alertTitle(kind: FailureKind): String = when (kind) {
     FailureKind.Other -> "Scheduled digest failed"
 }
 fun alertBody(email: String, date: String, reason: String): String = "$email · $date: ${reason.trim().removeSuffix(".")}. The day is saved and will be retried."
+fun stuckBody(email: String, date: String): String = "$email · $date failed $MAX_BACKLOG_ATTEMPTS times, so it is no longer retried automatically. Open the app to retry or skip it."
 fun noticeSubject(date: String): String = "Gmail Summarizer: the digest for $date could not be made"
 fun noticeBody(email: String, item: BacklogItem): String =
     "The scheduled digest for ${item.date} on $email was not made because the LLM step failed.\n\n" +
@@ -88,4 +93,6 @@ fun noticeBody(email: String, item: BacklogItem): String =
 interface AlertSink {
     fun notify(account: Account, item: BacklogItem, kind: FailureKind)
     suspend fun email(account: Account, item: BacklogItem): Boolean
+    /** A day failed [MAX_BACKLOG_ATTEMPTS] times and is no longer retried automatically. */
+    fun stuck(account: Account, item: BacklogItem)
 }

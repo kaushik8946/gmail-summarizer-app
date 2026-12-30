@@ -149,9 +149,10 @@ import javax.inject.Inject
     }
     /** Runs the owed days one after another, oldest first, whatever the retry toggles say. */
     fun runBacklog(accountId: String) = action(LogEvent.UI_RUN_BACKLOG) {
-        val started = scheduler.startCycle(accountId)
+        val started = scheduler.startCycle(accountId, includeStuck = true)
         messages.emit(if (started != null) "Missed days are running one by one." else "Nothing to run right now. Another run may be in progress, or the account needs repair.")
     }
+    fun skipBacklogDay(accountId: String, date: String) = action(LogEvent.UI_RUN_BACKLOG) { scheduler.skipDay(accountId, date); messages.emit("Skipped $date. Its mail is not marked delivered.") }
     fun cancel(id: String) = action(LogEvent.UI_CANCEL) { scheduler.cancelRun(RunId(id)); messages.emit("Cancellation requested. Submitted email cannot be recalled.") }
     suspend fun loadDigest(id: String): DigestPayload? = repo.dao.outbox(id)?.let(repo::digest)
     fun reconcile(id: String) = action(LogEvent.UI_RECONCILE) {

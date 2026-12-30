@@ -60,8 +60,10 @@ import java.time.ZoneId
         override suspend fun merge(snapshot: RunSnapshot, parts: List<SummaryResponse>) = OverviewAndHighlights("Overview", emptyList())
     }
     private val alerts = mutableListOf<Pair<String, FailureKind>>()
+    private val stuckAlerts = mutableListOf<String>()
     private val sink = object : AlertSink {
         override fun notify(account: Account, item: BacklogItem, kind: FailureKind) { alerts += item.date to kind }
+        override fun stuck(account: Account, item: BacklogItem) { stuckAlerts += item.date }
         override suspend fun email(account: Account, item: BacklogItem): Boolean = delivery.sendNotice(account, noticeSubject(item.date), noticeBody(account.email, item))
     }
     private val coordinator get() = RunCoordinator(repo, mail, delivery, llm)
@@ -183,5 +185,30 @@ import java.time.ZoneId
         assertEquals(1, repo.backlog(account.id).size)
         repo.removeAccount(account.id)
         assertTrue(repo.backlog(account.id).isEmpty())
+    }
+
+    @Test fun aDayThatKeepsFailingStopsAfterFiveTriesAlertsOnceAndCanBeSkipped() = runBlocking {
+        val sameDay = account.copy(schedule = account.schedule.copy(retryNextDay = true))
+        repo.put(sameDay.id, "account", sameDay); repo.put("llm", "llm", LlmProfile(id = "llm"))
+        llmFailure = AppFailure("LLM_SERVER", "LLM service is temporarily unavailable.")
+        drive(slotRun("2026-12-27"))
+        repeat(MAX_BACKLOG_ATTEMPTS - 1) { scheduler.startCycle(account.id); driveUntilIdle() }
+        val item = repo.backlog(account.id).single()
+        assertEquals(MAX_BACKLOG_ATTEMPTS, item.failures)
+        assertTrue(item.stuck())
+        assertEquals("told once that the day stopped being retried", listOf("2026-12-27"), stuckAlerts)
+        // An automatic cycle leaves a stuck day alone; only the user's button includes it.
+        assertNull(scheduler.startCycle(account.id))
+        llmFailure = null
+        assertNotNull(scheduler.startCycle(account.id, includeStuck = true)); driveUntilIdle()
+        assertTrue(repo.backlog(account.id).isEmpty())
+        assertEquals(1, sent.size)
+        // Skipping: the day leaves the backlog and is not marked delivered.
+        llmFailure = AppFailure("LLM_SERVER", "down")
+        drive(slotRun("2026-12-28"))
+        assertEquals(1, repo.backlog(account.id).size)
+        scheduler.skipDay(account.id, "2026-12-28")
+        assertTrue(repo.backlog(account.id).isEmpty())
+        assertEquals(0, repo.dao.run(repo.dao.runs().first { it.slot?.contains("2026-12-28") == true }.id)?.let { repo.dao.outbox(it.id)?.let { 1 } ?: 0 })
     }
 }
