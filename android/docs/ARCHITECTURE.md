@@ -63,3 +63,12 @@ On 14 December 2026, `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug` 
 ## Verified lint cleanup
 
 A subsequent user-terminal debug build on 14 December 2026 completed in 1m 4s. All 19 JVM tests passed, including certificate/hostname rejection. Lint has zero warnings/errors and 28 informational version-update hints; scoped dependency exceptions and the two unavailable Lifecycle checks are documented in LINT.md. The rebuilt APK is 27,664,636 bytes and passes v2 signature verification. No dependency versions changed in this cleanup; Android runtime and release gates remain outstanding.
+
+## Failed scheduled days (backlog) — 30 December 2026
+
+Backlog entries are encrypted `secure_records` rows of kind `backlog` (id `backlog:<account>:<date>`), so the Room schema stays at version 1. Only runs that have a schedule slot and are not previews can create one; manual runs and previews are ignored by all backlog code.
+
+- **Recording.** `RunWorker` reports a run that ends in `NeedsAttention` (a thrown failure, an SMTP rejection, a stalled run) to `Scheduler.onScheduledFailure`, which saves the day, alerts once per day and kind, and continues the retry cycle. `SlotWorker` saves days a late worker skipped, and `Scheduler.saveGapDays` saves days that left no trace, using the time the schedule was switched on.
+- **Retrying.** A cycle marks owed days pending and runs the oldest one at a time. A failed run is resumed in place (keeping its window and paid-for summaries); a day that never ran gets a fresh run whose mail window ends at that day's slot time (`RunRequest.windowEnd`). Cycles start after the day's own run goes fine with "retry on the next day", every N hours with "retry on the same day" (`BacklogWorker`), after a password repair when a retry option is on, or from "Run backlog now". A day stops being retried after five failures.
+- **Alerts.** `AlertSink` decides who is told: Gmail problems (`MAIL_*`, `SMTP_*`, `ACCOUNT_*`) get a phone notification; `LLM_*` failures get a notification and an email to the account's own address; a day that hits the cap gets its own notification. Text never contains mail content. Tapping a notification opens Home for that account.
+- **Rules without Android.** `background/Backlog.kt` holds the pure rules so they are unit-tested.

@@ -126,3 +126,15 @@ The details screen previously caught coroutine cancellation as a decryption erro
 Cached Kotlin compilation with the Compose/serialization plugins passed for the modified sources, new loader and regression tests. Full Gradle build/test/lint was attempted: sandbox execution could not write the Gradle wrapper cache, and automatic approval review rejected the escalated command before execution because the review model was unavailable (HTTP 403). Full Gradle and physical-device verification remain pending; no replacement APK has been built by this session.
 
 JUnit passed **37 tests**: six new `SavedContentTest` cases plus the previous 31 feedback/logging/domain tests. New cases cover progress-update cancellation, recovery after a storage failure, absent content after a prior error, distinct failure categories with sanitized messages, cancellation identity, and preventing late content/errors from cancelled loads. The two socket-based TLS tests were not rerun; the full Gradle JVM suite now contains 39 tests.
+
+## Failed scheduled days: backlog, retries and alerts — 29–30 December 2026
+
+A scheduled day that fails, or that a late worker or a force-stop skipped, is saved as an encrypted `backlog` record and retried as its own run (one email per day, each with its own 24-hour window ending at that day's slot time). Per-account settings: retry on the same day (every 1–23 h until the next scheduled run) and retry on the next day. A day stops being retried automatically after five failures; the user can skip it or retry it. A Gmail problem raises a phone notification; Gmail working but the LLM failing raises a notification and an email to the account's own address. Manual runs and previews never enter the backlog.
+
+Checked on the Medium_Phone emulator with synthetic mail and LLM fakes, an in-memory database and the real scheduler and run coordinator. The full Gradle `assembleDebug`, `testDebugUnitTest`, `lintDebug` and `lintRelease` all passed.
+
+- **JVM tests:** 13 `BacklogTest` cases (failure classification, day windows, ordering, retry timing, the five-failure cap, gap detection, old records decoding with retries off) and the catch-up label case in `DigestRendererTest`.
+- **Device tests:** 8 `BacklogFlowTest` cases. Three failed days plus a good fourth give four separate digests with non-overlapping windows; a Gmail failure alerts once and does not email; an LLM failure alerts once and emails once; a stuck day alerts once and can be skipped or retried; a repaired password restarts owed days only when a retry option is on; days with no trace are saved silently; manual runs and previews never enter the backlog; removing an account removes its backlog.
+- **UI:** the retry settings, the disabled hours field, the 1–23 validation, the notification permission prompt and the notification tap (cold, warm and unknown account) were exercised on the emulator. The real database was unchanged afterwards (51 processed rows).
+
+Not exercised: a real scheduled failure on a phone, WorkManager's timer for the same-day retry, and any run on the Samsung A55.
