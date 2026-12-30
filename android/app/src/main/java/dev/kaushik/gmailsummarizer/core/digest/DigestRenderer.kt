@@ -112,8 +112,8 @@ object DigestRenderer {
             val started = Instant.ofEpochMilli(snapshot.windowEnd).atZone(zone)
             val date = started.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
             val longDate = started.format(DateTimeFormatter.ofPattern("EEEE d MMM yyyy · HH:mm zzz", Locale.ENGLISH))
-            val window = "last ${snapshot.processing.hours} ${plural(snapshot.processing.hours, "hour", "hours")}"
-            val subject = "Gmail Digest - $date (${source.size} emails, last ${snapshot.processing.hours}h${if (attention.problems.isNotEmpty()) ", ${attention.problems.size} issue(s)" else ""})"
+            val window = "last ${snapshot.processing.hours} ${plural(snapshot.processing.hours, "hour", "hours")}${if (snapshot.catchUp) " · catch-up for a missed day" else ""}"
+            val subject = "Gmail Digest - $date (${if (snapshot.catchUp) "catch-up, " else ""}${source.size} emails, last ${snapshot.processing.hours}h${if (attention.problems.isNotEmpty()) ", ${attention.problems.size} issue(s)" else ""})"
             val byId = source.associateBy { it.id }
             val groups = (snapshot.processing.categories.map { it.name } + "Uncategorized").distinct().map { category ->
                 category to summary.emails.filter { it.category == category }.sortedByDescending { it.action_required }

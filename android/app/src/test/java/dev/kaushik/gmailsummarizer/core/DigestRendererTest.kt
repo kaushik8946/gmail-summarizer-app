@@ -187,4 +187,16 @@ class DigestRendererTest {
         val header = """{"reference":{"accountId":"a","mailbox":"INBOX","uidValidity":1,"uid":1,"providerId":"p"},"sender":"s@example.invalid","subject":"S","date":0,"ownDigest":false}"""
         assertEquals("", json.decodeFromString(MailHeader.serializer(), header).senderName)
     }
+
+    @Test fun catchUpDigestsAreLabelledAndKeepTheDigestPrefix() {
+        val base = snapshot(defaultCategories())
+        val normal = DigestRenderer.render("run", base, listOf(mail(1)), SummaryResponse("o", emptyList(), listOf(entry(1))))
+        assertFalse(normal.subject.contains("catch-up")); assertFalse(normal.text.contains("catch-up"))
+        val owed = base.copy(request = base.request.copy(slot = "backlog:a:2026-12-27:x", windowEnd = 1_800_000_000_000L))
+        val catchUp = DigestRenderer.render("run", owed, listOf(mail(1)), SummaryResponse("o", emptyList(), listOf(entry(1))))
+        assertTrue(catchUp.subject.contains("catch-up, 1 emails"))
+        // The inbox reader recognises its own digests by this prefix; a label must never break that.
+        assertTrue(catchUp.subject.startsWith("Gmail Digest - "))
+        assertTrue(catchUp.text.contains("catch-up for a missed day")); assertTrue(catchUp.html.contains("catch-up for a missed day"))
+    }
 }

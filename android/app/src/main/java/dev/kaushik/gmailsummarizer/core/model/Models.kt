@@ -84,6 +84,8 @@ fun backlogId(account: String, date: String) = "backlog:$account:$date"
 @Serializable data class RunSnapshot(val account: Account, val llm: LlmProfile, val processing: Processing, val request: RunRequest, val started: Long = Instant.now().toEpochMilli(), val zone: String = java.time.ZoneId.systemDefault().id) {
     /** End of the mail window: a backlog day ends at that day's slot, otherwise at run start. */
     val windowEnd: Long get() = request.windowEnd ?: started
+    /** True for a day the backlog is making up, so its digest says so. Normal scheduled and manual runs are false. */
+    val catchUp: Boolean get() = request.windowEnd != null
 }
 @Serializable data class DigestPayload(val snapshot: RunSnapshot, val source: List<ParsedMail>, val summary: SummaryResponse, val subject: String, val text: String, val html: String, val mimeId: String, val issues: List<Issue>, val promptHash: String)
 @Serializable enum class Stage { Queued, Checking, Fetching, Extracting, Summarizing, Rendering, PreviewReady, ReadyToSend, Sending, Sent, DeliveryUncertain, RetryScheduled, NeedsAttention, Failed, Cancelled, NoNewMail }
