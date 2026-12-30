@@ -195,6 +195,16 @@ const val STALL_AFTER_MS = 15 * 60_000L
         if (!account.enabled || account.authPaused || !(account.schedule.retrySameDay || account.schedule.retryNextDay)) return null
         return if (repo.backlog(accountId).isEmpty()) null else startCycle(accountId)
     }
+    /** Writes the days that left no trace into the backlog, silently: nothing failed, the app just was not running. */
+    suspend fun saveGapDays(account: Account) {
+        val schedule = account.schedule
+        if (!account.enabled || !schedule.enabled) return
+        val zone = if (schedule.zone.isBlank()) ZoneId.systemDefault() else runCatching { ZoneId.of(schedule.zone) }.getOrDefault(ZoneId.systemDefault())
+        val known = repo.dao.slotIds(account.id).mapNotNull(::slotDay).toSet() + repo.backlog(account.id).map { it.date }
+        val gaps = gapDays(Instant.now(), schedule.since, LocalTime.parse(schedule.time), zone, known)
+        for (day in gaps) repo.putBacklog(BacklogItem(account.id, day.toString(), zone.id, "SLOT_MISSED", "The app did not run at the scheduled time.", alerted = FailureKind.Other.name))
+        if (gaps.isNotEmpty()) { AppLog.event(LogEvent.BACKLOG_SAVED, count = gaps.size); scheduleSameDayRetry(account) }
+    }
     /**
      * Starts the oldest pending day, one at a time, so three missed days produce three separate digests. A failed run
      * is resumed in place, which keeps that day's window and any summaries already paid for; a day that never ran, or
@@ -266,8 +276,14 @@ const val STALL_AFTER_MS = 15 * 60_000L
         try {
             val recovery = PeriodicWorkRequestBuilder<ReconcileWorker>(6, TimeUnit.HOURS).build()
             work.enqueueUniquePeriodicWork("schedule-recovery", ExistingPeriodicWorkPolicy.KEEP, recovery)
-            for (account in repo.accounts()) {
+            for (stored in repo.accounts()) {
+                var account = stored
+                if (account.enabled && account.schedule.enabled && account.schedule.since == 0L) {
+                    account = account.copy(schedule = account.schedule.copy(since = System.currentTimeMillis()))
+                    repo.put(account.id, "account", account)
+                }
                 if (!account.enabled || !account.schedule.enabled || account.authPaused) { work.cancelAllWorkByTag("schedule:${account.id}"); continue }
+                runCatching { saveGapDays(account) }.onFailure { AppLog.failure(LogEvent.BACKLOG_SAVED, it) }
                 val schedule = account.schedule
                 val zone = if (schedule.zone.isBlank()) ZoneId.systemDefault() else ZoneId.of(schedule.zone)
                 val time = LocalTime.parse(schedule.time)

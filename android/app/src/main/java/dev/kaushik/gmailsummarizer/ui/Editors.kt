@@ -39,7 +39,8 @@ import java.time.ZoneId
             require(runCatching { LocalTime.parse(draft.schedule.time) }.isSuccess) { "Use a daily time in HH:mm format." }
             require(!draft.schedule.retrySameDay || draft.schedule.retryHours in 1..23) { "Hours between retries must be 1 to 23." }
             require(draft.schedule.zone.isBlank() || runCatching { ZoneId.of(draft.schedule.zone) }.isSuccess) { "Use a valid IANA time zone, for example Asia/Kolkata." }
-            vm.saveAccount(draft.copy(recipient = draft.recipient.ifBlank { draft.email }, schedule = if (draft.schedule != original?.schedule) draft.schedule.copy(version = newId()) else draft.schedule), password.takeIf(String::isNotBlank)) { nav.popBackStack() }
+            val schedule = if (draft.schedule != original?.schedule) draft.schedule.copy(version = newId(), since = if (draft.schedule.enabled && original?.schedule?.enabled != true) System.currentTimeMillis() else draft.schedule.since) else draft.schedule
+            vm.saveAccount(draft.copy(recipient = draft.recipient.ifBlank { draft.email }, schedule = schedule), password.takeIf(String::isNotBlank)) { nav.popBackStack() }
         }
     }) {
         if (original == null) SectionCard(tone = Tone.Primary, title = "Sign in with an App Password", icon = Icons.Outlined.Key) {

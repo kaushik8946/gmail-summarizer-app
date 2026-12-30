@@ -49,6 +49,7 @@ data class OutboxRow(@PrimaryKey val id: String, val runId: String, val accountI
     @Query("DELETE FROM processed WHERE accountId = :id") suspend fun clearProcessed(id: String)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun claimSlot(row: SlotClaim): Long
     @Query("SELECT * FROM slots WHERE id = :id") suspend fun slot(id: String): SlotClaim?
+    @Query("SELECT id FROM slots WHERE accountId = :id") suspend fun slotIds(id: String): List<String>
     @Query("DELETE FROM slots WHERE accountId = :id") suspend fun deleteSlots(id: String)
     @Query("SELECT * FROM leases WHERE id = 'pipeline'") suspend fun lease(): LeaseRow?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putLease(row: LeaseRow)

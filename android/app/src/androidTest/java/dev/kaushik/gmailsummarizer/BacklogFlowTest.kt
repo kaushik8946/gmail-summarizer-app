@@ -227,4 +227,21 @@ import java.time.ZoneId
         assertNull(scheduler.afterRepair(account.id))
         assertEquals(1, repo.backlog(account.id).size)
     }
+
+    @Test fun daysThatLeftNoTraceAreSavedSilentlyAndDaysWithRunsAreNot() = runBlocking {
+        val long = account.copy(schedule = account.schedule.copy(since = day("2026-12-24"), retryNextDay = false))
+        repo.put(long.id, "account", long); repo.put("llm", "llm", LlmProfile(id = "llm"))
+        // The 25th has a claimed slot (its run exists), so it is not a gap.
+        repo.dao.claimSlot(SlotClaim("${long.id}:${long.schedule.version}:2026-12-25:${zone.id}", "some-run", long.id))
+        scheduler.saveGapDays(long)
+        val days = repo.backlog(long.id).map { it.date }
+        assertTrue("2026-12-25" !in days)
+        assertTrue(days.all { it > "2026-12-24" })
+        assertTrue("silent: nothing alerted", alerts.isEmpty() && notices.isEmpty())
+        assertTrue(repo.backlog(long.id).all { it.code == "SLOT_MISSED" })
+        // A schedule that was never switched on has no history to owe.
+        val fresh = account.copy(id = "other", schedule = account.schedule.copy(since = 0))
+        scheduler.saveGapDays(fresh)
+        assertTrue(repo.backlog("other").isEmpty())
+    }
 }

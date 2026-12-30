@@ -49,7 +49,9 @@ fun defaultCategories() = listOf(
 @Serializable data class Schedule(
     val enabled: Boolean = false, val time: String = "08:00", val zone: String = "",
     val wifiOnly: Boolean = false, val charging: Boolean = false, val version: String = newId(),
-    val retrySameDay: Boolean = false, val retryNextDay: Boolean = false, val retryHours: Int = 2
+    val retrySameDay: Boolean = false, val retryNextDay: Boolean = false, val retryHours: Int = 2,
+    /** When the schedule was switched on (epoch ms). Days before this were never owed. 0 = not recorded yet. */
+    val since: Long = 0
 )
 fun backlogId(account: String, date: String) = "backlog:$account:$date"
 /** A scheduled day that did not produce a digest. Kept until that day is delivered, has no mail, or is cancelled. */

@@ -7,6 +7,8 @@ import dev.kaushik.gmailsummarizer.core.model.Stage
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 /*
  * Rules for scheduled days that did not produce a digest. Kept free of Android and storage so they are unit-tested.
@@ -60,6 +62,22 @@ fun startsNextDayCycle(schedule: Schedule, wasOwedDay: Boolean): Boolean = sched
 /** A day that has failed this many times stops being retried automatically; the user retries or skips it. */
 const val MAX_BACKLOG_ATTEMPTS = 5
 fun BacklogItem.stuck(): Boolean = failures >= MAX_BACKLOG_ATTEMPTS
+
+/**
+ * Scheduled days that left no trace: no run, no claim and no backlog entry, e.g. the app was force-stopped or the
+ * phone was off. Only days after the schedule was switched on, at least [graceMinutes] past their slot (a slot worker
+ * held back by Doze or the network constraint still gets its chance), newest [cap] days, oldest first.
+ */
+fun gapDays(now: Instant, since: Long, time: LocalTime, zone: ZoneId, known: Set<String>, graceMinutes: Long = 60, cap: Int = 7): List<LocalDate> {
+    if (since <= 0) return emptyList()
+    val today = now.atZone(zone).toLocalDate()
+    val latest = if (now >= dailyInstant(today, time, zone)) today else today.minusDays(1)
+    return generateSequence(latest.minusDays(cap - 1L)) { it.plusDays(1) }.takeWhile { !it.isAfter(latest) }
+        .filter { day ->
+            val slot = dailyInstant(day, time, zone)
+            slot.toEpochMilli() > since && slot.plus(Duration.ofMinutes(graceMinutes)) <= now && day.toString() !in known
+        }.toList()
+}
 
 /** Pending days in the order they run: oldest first. */
 fun pendingInOrder(owed: List<BacklogItem>): List<BacklogItem> = owed.filter { it.pending }.sortedBy { it.date }

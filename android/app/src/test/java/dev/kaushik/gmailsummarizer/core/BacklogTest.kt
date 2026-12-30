@@ -120,4 +120,19 @@ class BacklogTest {
         assertFalse(item("2026-12-27").copy(failures = MAX_BACKLOG_ATTEMPTS - 1).stuck())
         assertTrue(item("2026-12-27").copy(failures = MAX_BACKLOG_ATTEMPTS).stuck())
     }
+
+    @Test fun gapDaysAreOnlyDaysAfterTheScheduleWasSwitchedOnAndPastTheirSlot() {
+        val time = LocalTime.parse("21:00")
+        val since = dailyInstant(LocalDate.parse("2026-12-24"), time, zone).toEpochMilli() + 1
+        // Friday evening, 22:30: the 27th's 21:00 slot is long past; the 28th has not come yet.
+        val now = dailyInstant(LocalDate.parse("2026-12-27"), LocalTime.parse("22:30"), zone)
+        assertEquals(listOf("2026-12-25", "2026-12-26", "2026-12-27"), gapDays(now, since, time, zone, known = emptySet()).map { it.toString() })
+        // Days already claimed or in the backlog are not gaps.
+        assertEquals(listOf("2026-12-26"), gapDays(now, since, time, zone, known = setOf("2026-12-25", "2026-12-27")).map { it.toString() })
+        // Before the schedule was switched on, nothing is owed.
+        assertTrue(gapDays(now, 0, time, zone, emptySet()).isEmpty())
+        // Inside the grace period after a slot, a worker may still be on its way: not a gap yet.
+        val justAfterSlot = dailyInstant(LocalDate.parse("2026-12-27"), time, zone).plus(Duration.ofMinutes(10))
+        assertFalse(gapDays(justAfterSlot, since, time, zone, emptySet()).any { it.toString() == "2026-12-27" })
+    }
 }
