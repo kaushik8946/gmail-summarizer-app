@@ -49,7 +49,9 @@ import javax.inject.Inject
     fun welcome() = action(LogEvent.UI_WELCOME) { preferences.welcomeDone() }
     fun saveAccount(account: Account, password: String?, done: () -> Unit) = action(LogEvent.UI_SAVE_ACCOUNT) {
         repo.saveAccount(account.copy(authPaused = if (password != null) false else account.authPaused), password)
-        scheduler.reconcileSchedules(); messages.emit("Gmail account saved."); done()
+        scheduler.reconcileSchedules()
+        if (password != null) scheduler.afterRepair(account.id)
+        messages.emit("Gmail account saved."); done()
     }
     fun removeAccount(account: Account, done: () -> Unit) = action(LogEvent.UI_REMOVE_ACCOUNT) {
         repo.accounts().firstOrNull { it.id == account.id }?.let { repo.put(it.id, "account", it.copy(enabled = false)) }

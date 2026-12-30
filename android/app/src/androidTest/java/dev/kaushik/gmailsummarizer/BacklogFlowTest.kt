@@ -211,4 +211,20 @@ import java.time.ZoneId
         assertTrue(repo.backlog(account.id).isEmpty())
         assertEquals(0, repo.dao.run(repo.dao.runs().first { it.slot?.contains("2026-12-28") == true }.id)?.let { repo.dao.outbox(it.id)?.let { 1 } ?: 0 })
     }
+
+    @Test fun repairingThePasswordRestartsOwedDaysOnlyWhenARetryOptionIsOn() = runBlocking {
+        val paused = account.copy(authPaused = true)
+        repo.put(paused.id, "account", paused); repo.put("llm", "llm", LlmProfile(id = "llm"))
+        repo.putBacklog(BacklogItem(account.id, "2026-12-27", zone.id, "MAIL_AUTH", "App Password rejected."))
+        assertNull("still paused: nothing runs", scheduler.afterRepair(account.id))
+        repo.put(account.id, "account", account.copy(authPaused = false))
+        assertNotNull("repaired with next-day retry on", scheduler.afterRepair(account.id)); driveUntilIdle()
+        assertTrue(repo.backlog(account.id).isEmpty()); assertEquals(1, sent.size)
+        // Both retry options off: a repair never starts a run by itself.
+        val manual = account.copy(schedule = account.schedule.copy(retryNextDay = false, retrySameDay = false))
+        repo.put(manual.id, "account", manual)
+        repo.putBacklog(BacklogItem(account.id, "2026-12-26", zone.id, "MAIL_AUTH", "App Password rejected."))
+        assertNull(scheduler.afterRepair(account.id))
+        assertEquals(1, repo.backlog(account.id).size)
+    }
 }

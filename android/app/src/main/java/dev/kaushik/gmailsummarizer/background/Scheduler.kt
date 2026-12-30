@@ -189,6 +189,12 @@ const val STALL_AFTER_MS = 15 * 60_000L
         repo.clearBacklog(accountId, date)
         if (repo.backlog(accountId).isEmpty()) work.cancelUniqueWork("backlog:$accountId")
     }
+    /** A repaired App Password lets the owed days run again, if a retry option is on. Never starts one when both are off. */
+    suspend fun afterRepair(accountId: String): RunId? {
+        val account = repo.get<Account>(accountId) ?: return null
+        if (!account.enabled || account.authPaused || !(account.schedule.retrySameDay || account.schedule.retryNextDay)) return null
+        return if (repo.backlog(accountId).isEmpty()) null else startCycle(accountId)
+    }
     /**
      * Starts the oldest pending day, one at a time, so three missed days produce three separate digests. A failed run
      * is resumed in place, which keeps that day's window and any summaries already paid for; a day that never ran, or
