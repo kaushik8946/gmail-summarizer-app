@@ -26,6 +26,9 @@ import javax.inject.Inject
     val checks = MutableStateFlow<List<ConnectionCheck>>(emptyList())
     val connectionOwner = MutableStateFlow<String?>(null)
     val mailboxes = MutableStateFlow<List<String>>(emptyList())
+    /** An account the user asked to see by tapping a failure notification; consumed once by the screen. */
+    val accountToShow = MutableStateFlow<String?>(null)
+    fun openAccount(id: String?) { if (!id.isNullOrBlank()) accountToShow.value = id }
     private val foundation = combine(repo.accounts, repo.profiles, repo.passwords, repo.dao.observeRuns(), preferences.state) { accounts, profiles, passwords, runs, prefs -> AppState(accounts, profiles, passwords, runs, prefs, loading = false) }
     private val reload = MutableStateFlow(0)
     /** Re-reads encrypted state after a storage error, e.g. once the device has been unlocked. */

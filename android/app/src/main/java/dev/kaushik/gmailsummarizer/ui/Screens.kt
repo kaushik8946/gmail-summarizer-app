@@ -67,12 +67,18 @@ private val tabs = listOf(
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: "home"
+    var accountFilter by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(route) { AppLog.screen(route) }
+    val requested by vm.accountToShow.collectAsStateWithLifecycle()
+    LaunchedEffect(requested, state.accounts) {
+        val id = requested ?: return@LaunchedEffect
+        if (state.accounts.any { it.id == id }) { accountFilter = id; nav.navigate("home") { popUpTo("home") { inclusive = false }; launchSingleTop = true } }
+        vm.accountToShow.value = null
+    }
     val windowWidthPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
     val railBreakpointPx = with(androidx.compose.ui.platform.LocalDensity.current) { 840.dp.roundToPx() }
     val wide = windowWidthPx >= railBreakpointPx
     val topLevel = tabs.any { it.route == route }
-    var accountFilter by rememberSaveable { mutableStateOf<String?>(null) }
     fun go(path: String) = nav.navigate(path) { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

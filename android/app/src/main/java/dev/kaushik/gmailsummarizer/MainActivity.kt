@@ -17,9 +17,12 @@ import dev.kaushik.gmailsummarizer.ui.SummarizerApp
     override fun onPause() { AppLog.event(LogEvent.ACTIVITY_PAUSE); super.onPause() }
     override fun onStop() { AppLog.event(LogEvent.ACTIVITY_STOP); super.onStop() }
     override fun onDestroy() { AppLog.event(LogEvent.ACTIVITY_DESTROY); super.onDestroy() }
+    companion object { const val EXTRA_ACCOUNT = "accountId" }
     private val model: AppViewModel by viewModels()
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); model.openAccount(intent.getStringExtra(EXTRA_ACCOUNT)) }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) model.openAccount(intent?.getStringExtra(EXTRA_ACCOUNT))
         AppLog.event(LogEvent.ACTIVITY_CREATE)
         enableEdgeToEdge()
         setContent { SummarizerApp(model) }
