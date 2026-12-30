@@ -25,3 +25,8 @@ local.properties
 # Local tooling and personal exports (not project source)
 /.claude/
 /Gmail - Gmail Digest - *.pdf
+
+# Personal Android Studio state (per machine; shared project settings stay tracked)
+/.idea/misc.xml
+/.idea/deploymentTargetSelector.xml
+/.idea/deviceManager.xml
